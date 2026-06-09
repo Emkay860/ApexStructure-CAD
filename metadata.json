@@ -1,0 +1,6 @@
+{
+  "name": "ApexStructure CAD",
+  "description": "A professional-grade structural design, real-time load analysis, and CAD detailing studio for civil engineers, fully compliant with BS 8110 / National Building Code standards with detailed local material rates optimization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,701 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect } from "react";
+import { 
+  Project, 
+  GridLine, 
+  Column, 
+  Beam, 
+  Slab, 
+  BuildingType, 
+  ColumnShape, 
+  BlockType, 
+  MaterialProperties, 
+  MarketRates 
+} from "./types";
+import { designBeam, designColumn, designSlab, aggregateProjectQuantities } from "./utils/engineering";
+import CADCanvas from "./components/CADCanvas";
+import DetailingViewer from "./components/DetailingViewer";
+import MaterialSettings from "./components/MaterialSettings";
+import BOQTable from "./components/BOQTable";
+import { generateBOQ } from "./utils/boq";
+import AnalysisResults from "./components/AnalysisResults";
+import { 
+  FolderPlus, 
+  Download, 
+  Upload, 
+  RefreshCw, 
+  Layers, 
+  TrendingUp, 
+  AlertCircle, 
+  FileText, 
+  DollarSign, 
+  Wrench, 
+  HardHat, 
+  Wifi, 
+  WifiOff 
+} from "lucide-react";
+
+// Pre-populated optimal Lekki commercial template structure
+const DEFAULT_GRID_LINES: GridLine[] = [
+  { id: "x_a", axis: "X", label: "A", coord: 0.0 },
+  { id: "x_b", axis: "X", label: "B", coord: 4.0 },
+  { id: "x_c", axis: "X", label: "C", coord: 8.0 },
+  { id: "x_d", axis: "Y", label: "1", coord: 0.0 },
+  { id: "x_e", axis: "Y", label: "2", coord: 4.5 },
+  { id: "x_f", axis: "Y", label: "3", coord: 9.0 }
+];
+
+const DEFAULT_COLUMNS: Column[] = [
+  // Grid line junction intersections (A1, B1, C1)
+  { id: "c_a1", gridXId: "x_a", gridYId: "x_d", shape: ColumnShape.RECTANGULAR, width: 225, depth: 225, height: 3.0, concreteGrade: 20, steelGrade: 410, tributaryArea: 10, axialLoadGk: 0, axialLoadQk: 0 },
+  { id: "c_b1", gridXId: "x_b", gridYId: "x_d", shape: ColumnShape.RECTANGULAR, width: 225, depth: 300, height: 3.0, concreteGrade: 20, steelGrade: 410, tributaryArea: 18, axialLoadGk: 0, axialLoadQk: 0 },
+  { id: "c_c1", gridXId: "x_c", gridYId: "x_d", shape: ColumnShape.RECTANGULAR, width: 225, depth: 225, height: 3.0, concreteGrade: 20, steelGrade: 410, tributaryArea: 10, axialLoadGk: 0, axialLoadQk: 0 },
+  
+  // (A2, B2, C2)
+  { id: "c_a2", gridXId: "x_a", gridYId: "x_e", shape: ColumnShape.RECTANGULAR, width: 225, depth: 300, height: 3.0, concreteGrade: 20, steelGrade: 410, tributaryArea: 18, axialLoadGk: 0, axialLoadQk: 0 },
+  { id: "c_b2", gridXId: "x_b", gridYId: "x_e", shape: ColumnShape.RECTANGULAR, width: 225, depth: 375, height: 3.0, concreteGrade: 20, steelGrade: 410, tributaryArea: 24, axialLoadGk: 0, axialLoadQk: 0 },
+  { id: "c_c2", gridXId: "x_c", gridYId: "x_e", shape: ColumnShape.RECTANGULAR, width: 225, depth: 300, height: 3.0, concreteGrade: 20, steelGrade: 410, tributaryArea: 18, axialLoadGk: 0, axialLoadQk: 0 },
+
+  // (A3, B3, C3)
+  { id: "c_a3", gridXId: "x_a", gridYId: "x_f", shape: ColumnShape.RECTANGULAR, width: 225, depth: 225, height: 3.0, concreteGrade: 20, steelGrade: 410, tributaryArea: 10, axialLoadGk: 0, axialLoadQk: 0 },
+  { id: "c_b3", gridXId: "x_b", gridYId: "x_f", shape: ColumnShape.RECTANGULAR, width: 225, depth: 300, height: 3.0, concreteGrade: 20, steelGrade: 410, tributaryArea: 18, axialLoadGk: 0, axialLoadQk: 0 },
+  { id: "c_c3", gridXId: "x_c", gridYId: "x_f", shape: ColumnShape.RECTANGULAR, width: 225, depth: 225, height: 3.0, concreteGrade: 20, steelGrade: 410, tributaryArea: 10, axialLoadGk: 0, axialLoadQk: 0 }
+];
+
+const DEFAULT_BEAMS: Beam[] = [
+  // Horizontals: Row 1 (A1-B1, B1-C1)
+  { id: "b_h1", name: "FB1-Sp1", startGridXId: "x_a", startGridYId: "x_d", endGridXId: "x_b", endGridYId: "x_d", width: 225, depth: 450, blockWallType: BlockType.HOLLOW_9_INCH, wallHeight: 2.7, additionalDeadLoad: 1.0, additionalLiveLoad: 0, spanLength: 4.0 },
+  { id: "b_h2", name: "FB1-Sp2", startGridXId: "x_b", startGridYId: "x_d", endGridXId: "x_c", endGridYId: "x_d", width: 225, depth: 450, blockWallType: BlockType.HOLLOW_9_INCH, wallHeight: 2.7, additionalDeadLoad: 1.0, additionalLiveLoad: 0, spanLength: 4.0 },
+  
+  // Horizontals: Row 2 (A2-B2, B2-C2)
+  { id: "b_h3", name: "FB2-Sp1", startGridXId: "x_a", startGridYId: "x_e", endGridXId: "x_b", endGridYId: "x_e", width: 225, depth: 525, blockWallType: BlockType.HOLLOW_9_INCH, wallHeight: 2.7, additionalDeadLoad: 1.5, additionalLiveLoad: 0, spanLength: 4.0 },
+  { id: "b_h4", name: "FB2-Sp2", startGridXId: "x_b", startGridYId: "x_e", endGridXId: "x_c", endGridYId: "x_e", width: 225, depth: 525, blockWallType: BlockType.HOLLOW_9_INCH, wallHeight: 2.7, additionalDeadLoad: 1.5, additionalLiveLoad: 0, spanLength: 4.0 },
+
+  // Horizontals: Row 3 (A3-B3, B3-C3)
+  { id: "b_h5", name: "FB3-Sp1", startGridXId: "x_a", startGridYId: "x_f", endGridXId: "x_b", endGridYId: "x_f", width: 225, depth: 450, blockWallType: BlockType.HOLLOW_9_INCH, wallHeight: 2.7, additionalDeadLoad: 1.0, additionalLiveLoad: 0, spanLength: 4.0 },
+  { id: "b_h6", name: "FB3-Sp2", startGridXId: "x_b", startGridYId: "x_f", endGridXId: "x_c", endGridYId: "x_f", width: 225, depth: 450, blockWallType: BlockType.HOLLOW_9_INCH, wallHeight: 2.7, additionalDeadLoad: 1.0, additionalLiveLoad: 0, spanLength: 4.0 },
+
+  // Verticals: Column A runs
+  { id: "b_v1", name: "L-FB4-A", startGridXId: "x_a", startGridYId: "x_d", endGridXId: "x_a", endGridYId: "x_e", width: 225, depth: 450, blockWallType: BlockType.HOLLOW_6_INCH, wallHeight: 2.7, additionalDeadLoad: 0.5, additionalLiveLoad: 0, spanLength: 4.5 },
+  { id: "b_v2", name: "L-FB5-A", startGridXId: "x_a", startGridYId: "x_e", endGridXId: "x_a", endGridYId: "x_f", width: 225, depth: 450, blockWallType: BlockType.HOLLOW_6_INCH, wallHeight: 2.7, additionalDeadLoad: 0.5, additionalLiveLoad: 0, spanLength: 4.5 }
+];
+
+const DEFAULT_SLABS: Slab[] = [
+  // Two slabs on the left layout panels
+  { id: "sl_1", gridX1Id: "x_a", gridX2Id: "x_b", gridY1Id: "x_d", gridY2Id: "x_e", thickness: 150, finishesLoad: 1.5, partitionLoad: 1.0, liveLoad: 1.5 },
+  { id: "sl_2", gridX1Id: "x_b", gridX2Id: "x_c", gridY1Id: "x_d", gridY2Id: "x_e", thickness: 150, finishesLoad: 1.5, partitionLoad: 1.0, liveLoad: 1.5 }
+];
+
+const DEFAULT_MATERIALS: MaterialProperties = {
+  fcu: 20, // N/mm² Concrete compressive Cube Strength
+  fy: 410, // N/mm² Main Steel bars yield (Very common standard in Nigeria: 410 N/mm²)
+  fyv: 250, // N/mm² Links / shear stirrups
+  concreteDensity: 25, // kN/m³ standard
+  coverColumn: 30, // mm nominal column cover
+  coverBeam: 25, // mm nominal beam cover
+  coverSlab: 20 // mm nominal slab cover
+};
+
+const DEFAULT_MARKET_RATES: MarketRates = {
+  currency: "₦",
+  cementBagPrice: 11500, // ₦11,500 per bag in average 2026 Nigerian stores
+  sandTonPrice: 6200, // ₦6,200/ton sharp sand aggregate
+  graniteTonPrice: 19500, // ₦19,500/ton crushed structural granite
+  steelTonPrice: 1350000, // ₦1,350,000 per metric ton rebar
+  block9InchPrice: 850, // ₦850 per hollow block standard
+  block6InchPrice: 750, // ₦750 per 6" block unit
+  formworkTimberPrice: 4800, // ₦4,800 per softwood plank board (1x12x12)
+  laborMixingCuM: 14000, // ₦14,000/m³ concrete mixing & placing labor
+  laborRebarTyingKg: 300, // ₦300/kg high-strength iron bender labor
+  laborFormworkSqM: 4500, // ₦4,500/m² formwork carpenter assembly
+  laborBlockworkSqM: 3500 // ₦3,500/m² block laying mason labor
+};
+
+export default function App() {
+  const [project, setProject] = useState<Project>(() => {
+    const saved = localStorage.getItem("apexstructure_active_project") || localStorage.getItem("naijastructure_active_project");
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch (e) {
+        console.error("Failed to load cached project:", e);
+      }
+    }
+    return {
+      id: "proj_lekki_1",
+      name: "Lekki Dual-Storey Health Center Block",
+      location: "Lekki Phase 1, Lagos State",
+      client: "Royal Medical Care Foundation Ltd",
+      designedBy: "Engr. Yusuf Alao, COREN Reg.",
+      checkedBy: "Engr. Fatima Musa, FNSE",
+      date: "2026-06-09",
+      buildingType: BuildingType.RESIDENTIAL,
+      gridLines: DEFAULT_GRID_LINES,
+      columns: DEFAULT_COLUMNS,
+      beams: DEFAULT_BEAMS,
+      slabs: DEFAULT_SLABS,
+      materials: DEFAULT_MATERIALS,
+      rates: DEFAULT_MARKET_RATES
+    };
+  });
+
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<"workspace" | "detailing" | "calcs" | "boq" | "settings">("workspace");
+  const [isSiteOffline, setIsSiteOffline] = useState(!window.navigator.onLine);
+  const [selectedElement, setSelectedElement] = useState<{ type: "column" | "beam" | "slab"; id: string } | null>(null);
+
+  // Synchronize design checks in real-time on project state changes
+  useEffect(() => {
+    const calculatedCols = project.columns.map(c => ({
+      ...c,
+      calcResult: designColumn(c, project.beams, project.slabs, project.gridLines, project.materials)
+    }));
+    
+    const calculatedBeams = project.beams.map(b => ({
+      ...b,
+      calcResult: designBeam(b, project.slabs, project.gridLines, project.materials)
+    }));
+
+    const calculatedSlabs = project.slabs.map(s => ({
+      ...s,
+      calcResult: designSlab(s, project.gridLines, project.materials)
+    }));
+
+    // prevent circular hooks loops by checking strict differences
+    if (
+      JSON.stringify(calculatedCols) !== JSON.stringify(project.columns) ||
+      JSON.stringify(calculatedBeams) !== JSON.stringify(project.beams) ||
+      JSON.stringify(calculatedSlabs) !== JSON.stringify(project.slabs)
+    ) {
+      setProject(prev => ({
+        ...prev,
+        columns: calculatedCols,
+        beams: calculatedBeams,
+        slabs: calculatedSlabs
+      }));
+    }
+
+    localStorage.setItem("apexstructure_active_project", JSON.stringify(project));
+  }, [project.gridLines, project.materials, project.rates]);
+
+  // Synchronize on modifications to elements inside component state
+  const saveCoreProjectUpdate = (updatedProject: Project) => {
+    // Also re-run element calculations before committing
+    const finalCols = updatedProject.columns.map(c => ({
+      ...c,
+      calcResult: designColumn(c, updatedProject.beams, updatedProject.slabs, updatedProject.gridLines, updatedProject.materials)
+    }));
+
+    const finalBeams = updatedProject.beams.map(b => ({
+      ...b,
+      calcResult: designBeam(b, updatedProject.slabs, updatedProject.gridLines, updatedProject.materials)
+    }));
+
+    const finalSlabs = updatedProject.slabs.map(s => ({
+      ...s,
+      calcResult: designSlab(s, updatedProject.gridLines, updatedProject.materials)
+    }));
+
+    const committed = {
+      ...updatedProject,
+      columns: finalCols,
+      beams: finalBeams,
+      slabs: finalSlabs
+    };
+
+    setProject(committed);
+    localStorage.setItem("apexstructure_active_project", JSON.stringify(committed));
+  };
+
+  // Monitor site offline / online connectivity
+  useEffect(() => {
+    const handleOnline = () => setIsSiteOffline(false);
+    const handleOffline = () => setIsSiteOffline(true);
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  // Structural element actions
+  const handleAddColumn = (gxId: string, gyId: string) => {
+    const newCol: Column = {
+      id: `col_${Date.now()}`,
+      gridXId: gxId,
+      gridYId: gyId,
+      shape: ColumnShape.RECTANGULAR,
+      width: 225,
+      depth: 225,
+      height: 3.0,
+      concreteGrade: 20,
+      steelGrade: 410,
+      tributaryArea: 12,
+      axialLoadGk: 0,
+      axialLoadQk: 0
+    };
+    saveCoreProjectUpdate({
+      ...project,
+      columns: [...project.columns, newCol]
+    });
+    setSelectedElement({ type: "column", id: newCol.id });
+  };
+
+  const handleAddBeam = (sgx: string, sgy: string, egx: string, egy: string) => {
+    // Calculate length coordinate spans using full Euclidean distance to naturally support diagonal shapes
+    const xGrids = project.gridLines.filter(g => g.axis === "X");
+    const yGrids = project.gridLines.filter(g => g.axis === "Y");
+    const cX1 = xGrids.find(g => g.id === sgx)?.coord || 0;
+    const cX2 = xGrids.find(g => g.id === egx)?.coord || 0;
+    const cY1 = yGrids.find(g => g.id === sgy)?.coord || 0;
+    const cY2 = yGrids.find(g => g.id === egy)?.coord || 0;
+    const length = Math.max(0.5, Math.sqrt(Math.pow(cX2 - cX1, 2) + Math.pow(cY2 - cY1, 2)));
+
+    const newBeam: Beam = {
+      id: `beam_${Date.now()}`,
+      name: `FB${project.beams.length + 1}`,
+      startGridXId: sgx,
+      startGridYId: sgy,
+      endGridXId: egx,
+      endGridYId: egy,
+      width: 225,
+      depth: 450,
+      blockWallType: BlockType.HOLLOW_9_INCH,
+      wallHeight: 2.7,
+      additionalDeadLoad: 1.0,
+      additionalLiveLoad: 0,
+      spanLength: length
+    };
+    saveCoreProjectUpdate({
+      ...project,
+      beams: [...project.beams, newBeam]
+    });
+    setSelectedElement({ type: "beam", id: newBeam.id });
+  };
+
+  const handleAddSlab = (gx1: string, gx2: string, gy1: string, gy2: string) => {
+    const newSlab: Slab = {
+      id: `slab_${Date.now()}`,
+      gridX1Id: gx1,
+      gridX2Id: gx2,
+      gridY1Id: gy1,
+      gridY2Id: gy2,
+      thickness: 150,
+      finishesLoad: 1.5,
+      partitionLoad: 1.0,
+      liveLoad: 1.5
+    };
+    saveCoreProjectUpdate({
+      ...project,
+      slabs: [...project.slabs, newSlab]
+    });
+    setSelectedElement({ type: "slab", id: newSlab.id });
+  };
+
+  const handleUpdateColumn = (updatedCol: Column) => {
+    saveCoreProjectUpdate({
+      ...project,
+      columns: project.columns.map(c => c.id === updatedCol.id ? updatedCol : c)
+    });
+  };
+
+  const handleUpdateBeam = (updatedBeam: Beam) => {
+    saveCoreProjectUpdate({
+      ...project,
+      beams: project.beams.map(b => b.id === updatedBeam.id ? updatedBeam : b)
+    });
+  };
+
+  const handleUpdateSlab = (updatedSlab: Slab) => {
+    saveCoreProjectUpdate({
+      ...project,
+      slabs: project.slabs.map(s => s.id === updatedSlab.id ? updatedSlab : s)
+    });
+  };
+
+  const handleDeleteColumn = (colId: string) => {
+    saveCoreProjectUpdate({
+      ...project,
+      columns: project.columns.filter(c => c.id !== colId)
+    });
+    setSelectedElement(null);
+  };
+
+  const handleDeleteBeam = (beamId: string) => {
+    saveCoreProjectUpdate({
+      ...project,
+      beams: project.beams.filter(b => b.id !== beamId)
+    });
+    setSelectedElement(null);
+  };
+
+  const handleDeleteSlab = (slabId: string) => {
+    saveCoreProjectUpdate({
+      ...project,
+      slabs: project.slabs.filter(s => s.id !== slabId)
+    });
+    setSelectedElement(null);
+  };
+
+  const handleDeleteMultipleElements = (elements: { type: "column" | "beam" | "slab"; id: string }[]) => {
+    const colIdsToDelete = new Set(elements.filter(e => e.type === "column").map(e => e.id));
+    const beamIdsToDelete = new Set(elements.filter(e => e.type === "beam").map(e => e.id));
+    const slabIdsToDelete = new Set(elements.filter(e => e.type === "slab").map(e => e.id));
+
+    saveCoreProjectUpdate({
+      ...project,
+      columns: project.columns.filter(c => !colIdsToDelete.has(c.id)),
+      beams: project.beams.filter(b => !beamIdsToDelete.has(b.id)),
+      slabs: project.slabs.filter(s => !slabIdsToDelete.has(s.id))
+    });
+    setSelectedElement(null);
+  };
+
+  const handleUpdateGridLines = (updatedGrids: GridLine[]) => {
+    saveCoreProjectUpdate({
+      ...project,
+      gridLines: updatedGrids
+    });
+  };
+
+  // Download project as offline .mjm JSON file
+  const handleDownloadProject = () => {
+    const rawJSON = JSON.stringify(project, null, 2);
+    const blob = new Blob([rawJSON], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", `${project.name.toLowerCase().replace(/\s+/g, "_")}_project_backup.mjm`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  // Upload/Restore backup JSON files
+  const handleUploadProject = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const parsed = JSON.parse(event.target?.result as string);
+        if (parsed && Array.isArray(parsed.columns) && Array.isArray(parsed.beams)) {
+          setProject(parsed);
+          localStorage.setItem("apexstructure_active_project", JSON.stringify(parsed));
+          setSelectedElement(null);
+          alert("Project successfully restored from offline backup element!");
+        } else {
+          alert("Error: Incompatible .mjm file configuration.");
+        }
+      } catch (err) {
+        alert("Error parsing backup JSON metadata. Ensure it is a valid project file.");
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  // Reset to optimal Lekki duplex model template
+  const handleResetTemplate = () => {
+    if (window.confirm("Restore CAD board back to the preloaded 2-storey clinic template? Unsaved custom progress will details reset.")) {
+      const fresh: Project = {
+        id: "proj_lekki_1",
+        name: "Lekki Dual-Storey Health Center Block",
+        location: "Lekki Phase 1, Lagos State",
+        client: "Royal Medical Care Foundation Ltd",
+        designedBy: "Engr. Yusuf Alao, COREN Reg.",
+        checkedBy: "Engr. Fatima Musa, FNSE",
+        date: "2026-06-09",
+        buildingType: BuildingType.RESIDENTIAL,
+        gridLines: DEFAULT_GRID_LINES,
+        columns: DEFAULT_COLUMNS,
+        beams: DEFAULT_BEAMS,
+        slabs: DEFAULT_SLABS,
+        materials: DEFAULT_MATERIALS,
+        rates: DEFAULT_MARKET_RATES
+      };
+      setProject(fresh);
+      setSelectedElement(null);
+      localStorage.setItem("apexstructure_active_project", JSON.stringify(fresh));
+    }
+  };
+
+  // Aggregate stats parameters for visual dashboards
+  const aggregatedStats = aggregateProjectQuantities(project);
+  const totalCementTotalBags = Math.ceil(aggregatedStats.totalConcreteVol * 6.8 + ((aggregatedStats.block9InchCount + aggregatedStats.block6InchCount)/45));
+
+  return (
+    <div className="min-h-screen bg-[#1e1e1e] flex flex-col text-[#cccccc] font-sans selection:bg-[#007acc]/30" id="app_frame">
+      
+      {/* 1. TOP PROFESSIONAL APPLICATION HEADER */}
+      <header className="bg-[#252526] text-[#e0e0e0] border-b border-[#333333] shrink-0 sticky top-0 z-55 px-5 py-3 shadow-md">
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
+          
+          {/* Brand & Titles */}
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-[#2d2d2d] border border-blue-500/50 flex items-center justify-center font-bold text-sm font-mono tracking-tighter text-blue-400 shadow-inner">
+              <HardHat className="w-4 h-4 text-blue-400" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-sm font-extrabold tracking-tight font-display text-white">ApexStructure CAD</h1>
+                <span className="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-[#3c3c3c] text-blue-400 font-bold border border-[#444444]">
+                  BS 8110 Compliance Engine
+                </span>
+                
+                {/* Offline Mode sensors */}
+                {isSiteOffline ? (
+                  <span className="flex items-center gap-1 text-[9px] font-mono px-1.5 py-0.5 rounded bg-[#2a382e] text-[#4ade80] font-bold border border-[#3b4c3e] animate-pulse">
+                    <WifiOff className="w-3 h-3" /> Local Site Active
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1 text-[9px] font-mono px-1.5 py-0.5 rounded bg-[#1e3a5f] text-[#3fc1ff] font-bold border border-[#2b4c75]">
+                    <Wifi className="w-3 h-3" /> Cloud Connected
+                  </span>
+                )}
+              </div>
+              
+              {/* Editable Project Metadata Details */}
+              <div className="flex flex-wrap items-center text-[#aaaaaa] text-[11px] mt-0.5 font-mono gap-y-1">
+                <input 
+                  type="text" 
+                  value={project.name} 
+                  onChange={(e) => setProject({ ...project, name: e.target.value })} 
+                  className="bg-transparent text-[#ffffff] truncate border-b border-transparent hover:border-[#444444] focus:border-[#007acc] font-bold max-w-[320px] focus:outline-none py-0.5 px-1 rounded hover:bg-[#2d2d2d]/50"
+                  title="Click to edit project name"
+                />
+                <span className="mx-2 text-[#444444]">|</span>
+                <input 
+                  type="text" 
+                  value={project.location} 
+                  onChange={(e) => setProject({ ...project, location: e.target.value })} 
+                  className="bg-transparent text-[#aaaaaa] border-b border-transparent hover:border-[#444444] focus:border-[#007acc] max-w-[240px] focus:outline-none py-0.5 px-0.5 rounded hover:bg-[#2d2d2d]/50"
+                  title="Click to edit project location"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Backup Operations controls */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            
+            {/* Template Reset */}
+            <button
+              onClick={handleResetTemplate}
+              className="p-1 px-2 bg-[#2d2d2d] text-[#cccccc] hover:text-white rounded border border-[#3c3c3c] hover:bg-[#383838] transition-all text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+              title="Reset to preloaded clinical template"
+              id="btn_reset_clinic"
+            >
+              <RefreshCw className="w-3 h-3" /> Reset Template
+            </button>
+
+            {/* Offline backup upload */}
+            <label 
+              className="p-1 px-2 bg-[#2d2d2d] text-[#cccccc] hover:text-white rounded border border-[#3c3c3c] hover:bg-[#383838] transition-all text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+              title="Load saved .mjm metadata file offline"
+            >
+              <Upload className="w-3 h-3" /> Import (.mjm)
+              <input 
+                type="file" 
+                accept=".mjm,application/json" 
+                onChange={handleUploadProject} 
+                className="hidden" 
+              />
+            </label>
+
+            {/* Offline backup download */}
+            <button
+              onClick={handleDownloadProject}
+              className="p-1 px-2.5 bg-[#007acc] hover:bg-[#0062a3] text-white rounded shadow-sm text-[11px] font-semibold flex items-center gap-1 transition-all cursor-pointer border border-[#0098ff]/50"
+              title="Save project data to structural offline file (.mjm)"
+              id="btn_export_project"
+            >
+              <Download className="w-3 h-3" /> Export File
+            </button>
+
+          </div>
+
+        </div>
+      </header>
+
+      {/* 2. CORE BRIEF QUANTITIES DASHBOARD ROW */}
+      <section className="bg-[#1e1e1e] border-b border-[#2d2d2d] py-2 px-5 select-none shrink-0">
+        <div className="max-w-7xl mx-auto grid grid-cols-2 md:grid-cols-4 gap-3">
+          
+          <div className="flex items-center gap-2.5 bg-[#252526]/80 p-1.5 px-3 rounded border border-[#303030]">
+            <div className="w-7 h-7 rounded bg-[#2e3742] flex items-center justify-center text-[#3fc1ff] font-mono border border-[#3b5577]/30 shrink-0">
+              <Layers className="w-4 h-4" />
+            </div>
+            <div>
+              <span className="text-[9px] uppercase font-mono text-[#888888] font-bold block leading-none mb-0.5">Pillars (Columns)</span>
+              <span className="text-xs font-bold text-white font-mono">{project.columns.length} Items</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 bg-[#252526]/80 p-1.5 px-3 rounded border border-[#303030]">
+            <div className="w-7 h-7 rounded bg-[#493a24] flex items-center justify-center text-[#facc15] font-mono border border-[#7a602f]/30 shrink-0">
+              <TrendingUp className="w-4 h-4" />
+            </div>
+            <div>
+              <span className="text-[9px] uppercase font-mono text-[#888888] font-bold block leading-none mb-0.5">Spans (Beams)</span>
+              <span className="text-xs font-bold text-white font-mono">{project.beams.length} Spans</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 bg-[#252526]/80 p-1.5 px-3 rounded border border-[#303030]">
+            <div className="w-7 h-7 rounded bg-[#273a2e] flex items-center justify-center text-[#4ade80] font-mono border border-[#3b5e47]/30 shrink-0">
+              <HardHat className="w-4 h-4" />
+            </div>
+            <div>
+              <span className="text-[9px] uppercase font-mono text-[#888888] font-bold block leading-none mb-0.5">Cement Bags</span>
+              <span className="text-xs font-bold text-white font-mono">{totalCementTotalBags} Bags</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 bg-[#252526]/80 p-1.5 px-3 rounded border border-[#303030]">
+            <div className="w-7 h-7 rounded bg-[#382b42] flex items-center justify-center text-[#a78bfa] font-mono border border-[#5d466d]/30 shrink-0">
+              <DollarSign className="w-4 h-4" />
+            </div>
+            <div>
+              <span className="text-[9px] uppercase font-mono text-[#888888] font-bold block leading-none mb-0.5">Estimated Cost</span>
+              <span className="text-xs font-bold text-[#4ade80] font-mono">
+                ₦{generateBOQ(project).reduce((acc, curr) => acc + curr.amount, 0).toLocaleString()}
+              </span>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      {/* 3. PRIMARY NAVIGATION LAYER TABS */}
+      <nav className="bg-[#252526] border-b border-[#2d2d2d] px-5 overflow-x-auto shrink-0 select-none">
+        <div className="max-w-7xl mx-auto flex items-stretch">
+          
+          <button
+            onClick={() => setActiveWorkspaceTab("workspace")}
+            className={`py-2 px-3.5 text-xs font-mono font-bold flex items-center gap-1.5 border-r border-[#2d2d2d] border-t-2 transition-all cursor-pointer ${
+              activeWorkspaceTab === "workspace" 
+                ? "border-t-[#007acc] text-white bg-[#1e1e1e]" 
+                : "border-t-transparent text-[#cccccc]/60 hover:text-white hover:bg-[#2a2a2b]/50"
+            }`}
+            id="tab_nav_cad"
+          >
+            💻 LAYOUT DESIGNER (CAD)
+          </button>
+
+          <button
+            onClick={() => setActiveWorkspaceTab("detailing")}
+            className={`py-2 px-3.5 text-xs font-mono font-bold flex items-center gap-1.5 border-r border-[#2d2d2d] border-t-2 transition-all cursor-pointer ${
+              activeWorkspaceTab === "detailing" 
+                ? "border-t-[#007acc] text-white bg-[#1e1e1e]" 
+                : "border-t-transparent text-[#cccccc]/60 hover:text-white hover:bg-[#2a2a2b]/50"
+            }`}
+            id="tab_nav_details"
+          >
+            📐 REBAR DRAWINGS
+          </button>
+
+          <button
+            onClick={() => setActiveWorkspaceTab("calcs")}
+            className={`py-2 px-3.5 text-xs font-mono font-bold flex items-center gap-1.5 border-r border-[#2d2d2d] border-t-2 transition-all cursor-pointer ${
+              activeWorkspaceTab === "calcs" 
+                ? "border-t-[#007acc] text-white bg-[#1e1e1e]" 
+                : "border-t-transparent text-[#cccccc]/60 hover:text-white hover:bg-[#2a2a2b]/50"
+            }`}
+            id="tab_nav_calcs"
+          >
+            📊 CALCULATION SHEETS
+          </button>
+
+          <button
+            onClick={() => setActiveWorkspaceTab("boq")}
+            className={`py-2 px-3.5 text-xs font-mono font-bold flex items-center gap-1.5 border-r border-[#2d2d2d] border-t-2 transition-all cursor-pointer ${
+              activeWorkspaceTab === "boq" 
+                ? "border-t-[#007acc] text-white bg-[#1e1e1e]" 
+                : "border-t-transparent text-[#cccccc]/60 hover:text-white hover:bg-[#2a2a2b]/50"
+            }`}
+            id="tab_nav_boq"
+          >
+            💰 BILL OF QUANTITIES
+          </button>
+
+          <button
+            onClick={() => setActiveWorkspaceTab("settings")}
+            className={`py-2 px-3.5 text-xs font-mono font-bold flex items-center gap-1.5 border-r border-[#2d2d2d] border-t-2 transition-all cursor-pointer ${
+              activeWorkspaceTab === "settings" 
+                ? "border-t-[#007acc] text-white bg-[#1e1e1e]" 
+                : "border-t-transparent text-[#cccccc]/60 hover:text-white hover:bg-[#2a2a2b]/50"
+            }`}
+            id="tab_nav_settings"
+          >
+            🛠️ MATERIAL CODES & RATES
+          </button>
+
+        </div>
+      </nav>
+
+      {/* 4. MAIN WORKSPACE TAB WINDOWS */}
+      <main className="flex-1 max-w-7xl mx-auto w-full p-4 lg:p-6" id="workspace_viewport">
+        
+        {activeWorkspaceTab === "workspace" && (
+          <CADCanvas
+            gridLines={project.gridLines}
+            columns={project.columns}
+            beams={project.beams}
+            slabs={project.slabs}
+            onAddColumn={handleAddColumn}
+            onAddBeam={handleAddBeam}
+            onAddSlab={handleAddSlab}
+            onUpdateColumn={handleUpdateColumn}
+            onUpdateBeam={handleUpdateBeam}
+            onUpdateSlab={handleUpdateSlab}
+            onDeleteColumn={handleDeleteColumn}
+            onDeleteBeam={handleDeleteBeam}
+            onDeleteSlab={handleDeleteSlab}
+            selectedElement={selectedElement}
+            setSelectedElement={setSelectedElement}
+            onDeleteMultipleElements={handleDeleteMultipleElements}
+            onUpdateGridLines={handleUpdateGridLines}
+          />
+        )}
+
+        {activeWorkspaceTab === "detailing" && (
+          <DetailingViewer project={project} />
+        )}
+
+        {activeWorkspaceTab === "calcs" && (
+          <AnalysisResults project={project} />
+        )}
+
+        {activeWorkspaceTab === "boq" && (
+          <BOQTable project={project} />
+        )}
+
+        {activeWorkspaceTab === "settings" && (
+          <MaterialSettings
+            materials={project.materials}
+            onUpdateMaterials={(mats) => setProject({ ...project, materials: mats })}
+            rates={project.rates}
+            onUpdateRates={(rates) => setProject({ ...project, rates: rates })}
+          />
+        )}
+
+      </main>
+
+      {/* 5. APP STATUS FOOTER */}
+      <footer className="bg-[#252526] text-[#777777] text-[10px] font-mono shrink-0 py-2.5 border-t border-[#2d2d2d] px-6 text-center select-none">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-2">
+          <span>ApexStructure CAD Suite v2.2.0 • Built for Professional Structural Engineers</span>
+          <span className="text-[#999999] hover:text-[#cccccc] transition-colors">Licensed under COREN & BESIC Standard Regulations</span>
+        </div>
+      </footer>
+
+    </div>
+  );
+}
