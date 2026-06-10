@@ -378,6 +378,7 @@ interface CompiledData {
 
 export default function DetailingViewer({ project }: DetailingViewerProps) {
   const [activeSheetIndex, setActiveSheetIndex] = useState<number>(1);
+  const [showPrintIframeModal, setShowPrintIframeModal] = useState<boolean>(false);
   const [cadBackground, setCadBackground] = useState<"cad" | "paper">("paper");
   
   // Compilation and cache states
@@ -490,30 +491,101 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
   const getBeamLevelId = (beam: Beam) => beam.levelId || fdnLevel.id;
   const getSlabLevelId = (slab: Slab) => slab.levelId || fdnLevel.id;
 
+  // Helper check to filter out empty levels (without any beams, columns, or slabs)
+  const isLevelNotEmpty = (levelId: string) => {
+    const levelCols = project.columns.filter(c => getColLevelId(c) === levelId);
+    const levelBeams = project.beams.filter(b => getBeamLevelId(b) === levelId);
+    const levelSlabs = project.slabs.filter(s => getSlabLevelId(s) === levelId);
+    return levelCols.length > 0 || levelBeams.length > 0 || levelSlabs.length > 0;
+  };
+
   // Build the dynamic sheets portfolio strictly according to user-requested sections/pages
   const generateDrawingSheetsObj = () => {
     const list: any[] = [
       { key: "cover", category: "COVER", title: "COVER PAGE - STRUCTURAL WORKING PLANS" },
-      { key: "notes", category: "NOTES", title: "GENERAL BRIEF TECHNICAL NOTES" },
-      { key: "fdn_layout", category: "FOUNDATION_LAYOUT", levelId: fdnLevel.id, title: "FOUNDATION PLAN LAYOUT & GRID ARRANGEMENT" },
-      { key: "fdn_details", category: "COLUMN_FOUNDATION_DETAILS", levelId: fdnLevel.id, title: "PAD FOUNDATION SCHEMATICS & COLUMN DETAILS" },
-      { key: "staircase", category: "STAIRCASE_DETAILS", title: "RC STAIRCASE REINFORCEMENT SECTIONS & DETAILS" }
+      { key: "notes", category: "NOTES", title: "GENERAL BRIEF TECHNICAL NOTES" }
     ];
+
+    // Foundation layout (only if not empty)
+    if (isLevelNotEmpty(fdnLevel.id)) {
+      list.push(
+        { key: "fdn_layout", category: "FOUNDATION_LAYOUT", levelId: fdnLevel.id, title: "FOUNDATION PLAN LAYOUT & GRID ARRANGEMENT" }
+      );
+      
+      const lvlCols = project.columns.filter(c => getColLevelId(c) === fdnLevel.id);
+      const grpCols = groupLevelColumns(lvlCols, compiledData?.columns || {});
+      const colChunkSize = 2; // at most 2 columns per sheet to prevent any scrolling
+      const colPageCount = Math.max(1, Math.ceil(grpCols.length / colChunkSize));
+      
+      for (let i = 0; i < colPageCount; i++) {
+        list.push({
+          key: `fdn_details_p${i}`,
+          category: "COLUMN_FOUNDATION_DETAILS",
+          levelId: fdnLevel.id,
+          title: `PAD FOUNDATION SCHEMATICS & COLUMN DETAILS ${colPageCount > 1 ? `(SHEET ${i+1} OF ${colPageCount})` : ""}`,
+          chunkIndex: i,
+          chunkSize: colChunkSize
+        });
+      }
+    }
+
+    // RC Staircase details (kept as a standard constant detail sheet)
+    list.push(
+      { key: "staircase", category: "STAIRCASE_DETAILS", title: "RC STAIRCASE REINFORCEMENT SECTIONS & DETAILS" }
+    );
 
     // For each upper/suspended level, generate the Floor Layout and Beam Details sheets
     upperLevels.forEach(lvl => {
-      list.push(
-        { key: `floor_layout_${lvl.id}`, category: "FLOOR_LAYOUT", levelId: lvl.id, title: `${lvl.name.toUpperCase()} REINFORCEMENT GA LAYOUT` },
-        { key: `beam_details_${lvl.id}`, category: "BEAM_DETAILS_FLOOR", levelId: lvl.id, title: `${lvl.name.toUpperCase()} BEAM REINFORCEMENT LONGITUDINAL DETAILS` }
-      );
+      if (isLevelNotEmpty(lvl.id)) {
+        list.push({
+          key: `floor_layout_${lvl.id}`,
+          category: "FLOOR_LAYOUT",
+          levelId: lvl.id,
+          title: `${lvl.name.toUpperCase()} REINFORCEMENT GA LAYOUT`
+        });
+
+        const lvlBeams = project.beams.filter(b => getBeamLevelId(b) === lvl.id);
+        const grpBeams = groupLevelBeams(lvlBeams, project.beams, compiledData?.beams || {});
+        const beamChunkSize = 2; // at most 2 beam groups per sheet to fit perfectly
+        const beamPageCount = Math.max(1, Math.ceil(grpBeams.length / beamChunkSize));
+        
+        for (let i = 0; i < beamPageCount; i++) {
+          list.push({
+            key: `beam_details_${lvl.id}_p${i}`,
+            category: "BEAM_DETAILS_FLOOR",
+            levelId: lvl.id,
+            title: `${lvl.name.toUpperCase()} BEAM REINFORCEMENT LONGITUDINAL DETAILS ${beamPageCount > 1 ? `(SHEET ${i+1} OF ${beamPageCount})` : ""}`,
+            chunkIndex: i,
+            chunkSize: beamChunkSize
+          });
+        }
+      }
     });
 
     // Roof level sheet section layouts
-    if (roofLevel) {
-      list.push(
-        { key: "roof_layout", category: "ROOF_BEAM_LAYOUT", levelId: roofLevel.id, title: "ROOF RING BEAM GENERAL ARRANGEMENT LAYOUT" },
-        { key: "roof_beam_details", category: "ROOF_BEAM_REINFORCEMENT_DETAILS", levelId: roofLevel.id, title: "ROOF LEVEL RING BEAMS LONGITUDINAL REBAR PROFILES" }
-      );
+    if (roofLevel && isLevelNotEmpty(roofLevel.id)) {
+      list.push({
+        key: "roof_layout",
+        category: "ROOF_BEAM_LAYOUT",
+        levelId: roofLevel.id,
+        title: "ROOF RING BEAM GENERAL ARRANGEMENT LAYOUT"
+      });
+
+      const lvlBeams = project.beams.filter(b => getBeamLevelId(b) === roofLevel.id);
+      const grpBeams = groupLevelBeams(lvlBeams, project.beams, compiledData?.beams || {});
+      const ringChunkSize = 2; // at most 2 beams per sheet
+      const ringPageCount = Math.max(1, Math.ceil(grpBeams.length / ringChunkSize));
+      
+      for (let i = 0; i < ringPageCount; i++) {
+        list.push({
+          key: `roof_beam_details_p${i}`,
+          category: "ROOF_BEAM_REINFORCEMENT_DETAILS",
+          levelId: roofLevel.id,
+          title: `ROOF LEVEL RING BEAMS LONGITUDINAL REBAR PROFILES ${ringPageCount > 1 ? `(SHEET ${i+1} OF ${ringPageCount})` : ""}`,
+          chunkIndex: i,
+          chunkSize: ringChunkSize
+        });
+      }
     }
 
     return list.map((sh, idx) => {
@@ -589,7 +661,19 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
 
   // Global print function
   const handlePrint = () => {
-    window.print();
+    const inIframe = () => {
+      try {
+        return window.self !== window.top;
+      } catch (e) {
+        return true;
+      }
+    };
+
+    if (inIframe()) {
+      setShowPrintIframeModal(true);
+    } else {
+      window.print();
+    }
   };
 
   // Reusable Elegant Title Block following the exact style of EVOLACE INFRATECH in GA.pdf
@@ -676,6 +760,24 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
 
     const category = targetSheet.category;
     const isCover = category === "COVER";
+
+    // Setup local level-specific variables for correctness in both preview and print
+    const sheetLevelId = targetSheet.levelId || fdnLevel.id;
+    const sheetLevelCols = project.columns.filter(c => getColLevelId(c) === sheetLevelId);
+    const sheetLevelBeams = project.beams.filter(b => getBeamLevelId(b) === sheetLevelId);
+    const sheetLevelSlabs = project.slabs.filter(s => getSlabLevelId(s) === sheetLevelId);
+
+    const sheetGroupedBeams = groupLevelBeams(sheetLevelBeams, project.beams, compiledData?.beams || {});
+    const sheetGroupedCols = groupLevelColumns(sheetLevelCols, compiledData?.columns || {});
+
+    // Pagination chunking bounds for detail sheets
+    const chunkIndex = targetSheet.chunkIndex ?? 0;
+    const chunkSize = targetSheet.chunkSize ?? 2;
+    const startIndex = chunkIndex * chunkSize;
+    const endIndex = startIndex + chunkSize;
+
+    const columnsSlice = sheetGroupedCols.slice(startIndex, endIndex);
+    const beamsSlice = sheetGroupedBeams.slice(startIndex, endIndex);
 
     // Setup sheet style
     const sheetBg = isCad ? "#090d16" : "#FFFFFF";
@@ -1015,8 +1117,8 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
                   </div>
 
                   <div className="flex-1 grid grid-cols-2 gap-2 overflow-y-auto max-h-[195px] pr-0.5">
-                    {groupedColumnsOnActiveLevel.length > 0 ? (
-                      groupedColumnsOnActiveLevel.map(g => (
+                    {columnsSlice.length > 0 ? (
+                      columnsSlice.map(g => (
                         <ColumnGroupDrawing key={g.key} colGroup={g} isCad={isCad} structuralLineColor={structuralLineColor} />
                       ))
                     ) : (
@@ -1137,7 +1239,7 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
                   ))}
 
                   {/* Concrete Beam lanes lines layout */}
-                  {activeLevelBeams.map((bm) => {
+                  {sheetLevelBeams.map((bm) => {
                     const startXG = xGrids.find(g => g.id === bm.startGridXId);
                     const startYG = yGrids.find(g => g.id === bm.startGridYId);
                     const endXG = xGrids.find(g => g.id === bm.endGridXId);
@@ -1160,7 +1262,7 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
                   })}
 
                   {/* Slabs panel diagonal arrows with mesh reference annotations */}
-                  {activeLevelSlabs.map((sl, index) => {
+                  {sheetLevelSlabs.map((sl, index) => {
                     const slGx1 = xGrids.find(g => g.id === sl.gridX1Id);
                     const slGx2 = xGrids.find(g => g.id === sl.gridX2Id);
                     const slGy1 = yGrids.find(g => g.id === sl.gridY1Id);
@@ -1195,7 +1297,7 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
                   })}
 
                   {/* Columns pillars boxes representations */}
-                  {activeLevelCols.map((col) => {
+                  {sheetLevelCols.map((col) => {
                     const gx = xGrids.find(g => g.id === col.gridXId);
                     const gy = yGrids.find(g => g.id === col.gridYId);
                     if (!gx || !gy) return null;
@@ -1237,8 +1339,8 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
                 </div>
 
                 <div className="flex-1 overflow-y-auto max-h-[220px] pr-0.5 space-y-2">
-                  {groupedBeamsOnActiveLevel.length > 0 ? (
-                    groupedBeamsOnActiveLevel.map(group => (
+                  {beamsSlice.length > 0 ? (
+                    beamsSlice.map(group => (
                       <BeamGroupDrawing 
                         key={group.key} 
                         group={group} 
@@ -1355,8 +1457,8 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
                 </div>
 
                 <div className="flex-1 overflow-y-auto max-h-[220px] pr-0.5 space-y-2">
-                  {groupedBeamsOnActiveLevel.length > 0 ? (
-                    groupedBeamsOnActiveLevel.map(group => (
+                  {beamsSlice.length > 0 ? (
+                    beamsSlice.map(group => (
                       <BeamGroupDrawing 
                         key={group.key} 
                         group={group} 
@@ -1554,6 +1656,42 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
           </div>
         ))}
       </div>
+
+      {showPrintIframeModal && (
+        <div className="fixed inset-0 bg-black/80 z-[9999] flex items-center justify-center p-4 backdrop-blur-sm no-print text-left">
+          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-md w-full p-6 shadow-2xl relative animate-in fade-in zoom-in-95 duration-200">
+            <div className="text-center">
+              <div className="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-sky-500/10 border border-sky-500/30 mb-8 select-none">
+                <Printer className="h-6 w-6 text-sky-400" />
+              </div>
+              <h3 className="text-base font-extrabold font-mono text-zinc-100 uppercase tracking-wider select-none">
+                IFrame Printing Guide
+              </h3>
+              <p className="mt-3 text-[10.5px] text-zinc-400 text-justify leading-relaxed font-mono">
+                Due to standard browser security rules, the <strong>Print Booklet</strong> feature cannot trigger the native print dialog directly inside web-page previews embedded in sandboxed iframes.
+              </p>
+              <div className="mt-4 bg-zinc-950 p-4 rounded-xl border border-zinc-850 text-left space-y-3 font-mono text-[10px]">
+                <div className="flex gap-2 items-start text-stone-350">
+                  <span className="font-extrabold text-[#38bdf8] shrink-0">STEP 1:</span>
+                  <span>Click the <strong>"Open in new tab"</strong> icon (diagonal arrow box) at the top-right corner of the development preview window pane.</span>
+                </div>
+                <div className="flex gap-2 items-start text-stone-350">
+                  <span className="font-extrabold text-[#38bdf8] shrink-0">STEP 2:</span>
+                  <span>Once the app opens in its own tab, click <strong>⚡ PRINT BOOKLET</strong>. The standard landscape PDF print window will launch instantly.</span>
+                </div>
+              </div>
+              <div className="mt-6">
+                <button
+                  onClick={() => setShowPrintIframeModal(false)}
+                  className="w-full px-4 py-2.5 bg-sky-600 hover:bg-sky-500 text-white rounded font-mono font-black text-xs cursor-pointer transition-all shadow"
+                >
+                  OK, DISMISS NOTICE
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* PERFECT PRINT CSS RULES FOR LANDSCAPE PAPER ALIGNMENTS */}
       <style>{`
