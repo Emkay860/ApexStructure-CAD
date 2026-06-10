@@ -49,6 +49,11 @@ interface CADCanvasProps {
   setSelectedElement: (el: { type: "column" | "beam" | "slab"; id: string } | null) => void;
   onDeleteMultipleElements: (elements: { type: "column" | "beam" | "slab"; id: string }[]) => void;
   onUpdateGridLines: (grids: GridLine[]) => void;
+  onAddLevel: (name: string, height: number) => void;
+  onDeleteLevel: (levelId: string) => void;
+  onUpdateLevel: (lvl: Level) => void;
+  showAlert: (title: string, message: string) => void;
+  showConfirm: (title: string, message: string, onConfirm: () => void) => void;
 }
 
 export default function CADCanvas({
@@ -74,7 +79,12 @@ export default function CADCanvas({
   selectedElement,
   setSelectedElement,
   onDeleteMultipleElements,
-  onUpdateGridLines
+  onUpdateGridLines,
+  onAddLevel,
+  onDeleteLevel,
+  onUpdateLevel,
+  showAlert,
+  showConfirm
 }: CADCanvasProps) {
   // UI states
   const [activeTabTool, setActiveTabTool] = useState<"select" | "column" | "beam" | "slab">("select");
@@ -83,6 +93,9 @@ export default function CADCanvas({
   const [checkedIds, setCheckedIds] = useState<{ [key: string]: boolean }>({});
   const [canvasMaximized, setCanvasMaximized] = useState<boolean>(false);
   const [isDragActive, setIsDragActive] = useState<boolean>(false);
+
+  const [newLvlName, setNewLvlName] = useState("");
+  const [newLvlHeight, setNewLvlHeight] = useState("3.0");
 
   const [newGridAxis, setNewGridAxis] = useState<"X" | "Y">("X");
   const [newGridLabel, setNewGridLabel] = useState("");
@@ -265,7 +278,7 @@ export default function CADCanvas({
       commitEntity();
 
       if (dColumns.length === 0 && dLines.length === 0) {
-        alert("Warning: No CIRCLE (pillars) or LINE (beams) entities detected. Check your AutoCAD layer configurations.");
+        showAlert("Warning", "No CIRCLE (pillars) or LINE (beams) entities detected. Check your AutoCAD layer configurations.");
         return;
       }
 
@@ -388,10 +401,10 @@ export default function CADCanvas({
         beams: [...project.beams, ...newBeams]
       });
 
-      alert(`CAD Auto Import Complete! Successfully injected structural grid coordinate lines layout with ${newColumns.length} support pillars and ${newBeams.length} beam pathways on ${project.levels?.find(l => l.id === activeLevelId)?.name || 'Ground level'}.`);
+      showAlert("CAD Import Success", `CAD Auto Import Complete! Successfully injected structural grid coordinate lines layout with ${newColumns.length} support pillars and ${newBeams.length} beam pathways on ${project.levels?.find(l => l.id === activeLevelId)?.name || 'Ground level'}.`);
       setDxfImportActive(false);
     } catch (err) {
-      alert("Error: General CAD drawing parser exception. Please ensure you are pasting / uploading standard AutoCAD text .DXF files.");
+      showAlert("CAD Parser Failure", "Error: General CAD drawing parser exception. Please ensure you are pasting / uploading standard AutoCAD text .DXF files.");
       console.error(err);
     }
   };
@@ -504,7 +517,7 @@ ENDSEC
 0
 EOF`;
     setDxfOutputFeed(sample);
-    alert("Loaded sample DXF blueprint string into the importer. Click 'Parse and Run GA Import' above to test!");
+    showAlert("Sample DXF Loaded", "Loaded sample DXF blueprint string into the importer. Click 'Parse and Run GA Import' above to test!");
   };
 
   // Find concrete elements details for displaying selected sidebar inspector
@@ -1480,12 +1493,12 @@ EOF`;
                 onClick={() => {
                   const label = newGridLabel.trim();
                   const coord = parseFloat(newGridCoord);
-                  if (!label) return alert("Please specify a label for the grid line.");
-                  if (isNaN(coord)) return alert("Please specify a valid numeric coordinate.");
+                  if (!label) return showAlert("Input Required", "Please specify a label for the grid line.");
+                  if (isNaN(coord)) return showAlert("Input Required", "Please specify a valid numeric coordinate.");
                   
                   // Check duplicate labels on the same axis
                   const duplicateLabel = gridLines.find(g => g.axis === newGridAxis && g.label === label);
-                  if (duplicateLabel) return alert(`Grid line ${label} already exists on Axis ${newGridAxis}.`);
+                  if (duplicateLabel) return showAlert("Duplicate Error", `Grid line ${label} already exists on Axis ${newGridAxis}.`);
 
                   const nextGrid: GridLine = {
                     id: `grid_${newGridAxis.toLowerCase()}_${Date.now()}`,
@@ -1530,7 +1543,7 @@ EOF`;
                       <button
                         onClick={() => {
                           if (gridLines.filter(gl => gl.axis === "X").length <= 2) {
-                            return alert("Cannot delete. A minimum of 2 lines are required.");
+                            return showAlert("Delete Denied", "Cannot delete. A minimum of 2 lines are required.");
                           }
                           onUpdateGridLines(gridLines.filter(gl => gl.id !== g.id));
                         }}
@@ -1568,7 +1581,7 @@ EOF`;
                       <button
                         onClick={() => {
                           if (gridLines.filter(gl => gl.axis === "Y").length <= 2) {
-                            return alert("Cannot delete. A minimum of 2 lines are required.");
+                            return showAlert("Delete Denied", "Cannot delete. A minimum of 2 lines are required.");
                           }
                           onUpdateGridLines(gridLines.filter(gl => gl.id !== g.id));
                         }}
@@ -1620,10 +1633,14 @@ EOF`;
                           return { type: type as "column" | "beam" | "slab", id: rest.join(":") };
                         });
                       if (selectedList.length > 0) {
-                        if (confirm(`Are you sure you want to delete ${selectedList.length} elements? This is irreversible.`)) {
-                          onDeleteMultipleElements(selectedList);
-                          setCheckedIds({});
-                        }
+                        showConfirm(
+                          "Mass General Deletion",
+                          `Are you sure you want to delete ${selectedList.length} structural components (pillars/beams/slabs) from the workspace? This action is permanent.`,
+                          () => {
+                            onDeleteMultipleElements(selectedList);
+                            setCheckedIds({});
+                          }
+                        );
                       }
                     }}
                     className="p-1 px-2 text-[9px] font-mono font-bold bg-red-600 animate-pulse hover:bg-red-500 text-white rounded cursor-pointer transition-colors"
@@ -2263,7 +2280,7 @@ EOF`;
                 <span className="font-mono text-[10px] text-white font-extrabold uppercase block tracking-wider">🏢 BUILDING STORIES LEVELS</span>
               </div>
               
-              <div className="space-y-2">
+              <div className="space-y-2 max-h-[280px] overflow-y-auto pr-1">
                 {levels.map((lvl) => {
                   const isActive = lvl.id === activeLevelId;
                   const floorColsCount = columns.filter(c => c.levelId === lvl.id).length;
@@ -2274,31 +2291,115 @@ EOF`;
                     <div 
                       key={lvl.id}
                       onClick={() => setActiveLevelId(lvl.id)}
-                      className={`p-2.5 rounded-lg border transition-all cursor-pointer flex flex-col gap-1 ${
+                      className={`p-2.5 rounded-lg border transition-all cursor-pointer flex flex-col gap-2 ${
                         isActive
                           ? "bg-[#0c243c] border-[#007acc] text-white"
                           : "bg-[#18181b] border-[#2e2e2e] hover:border-[#444] text-[#88888b]"
                       }`}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className={`font-bold font-mono text-[11px] ${isActive ? 'text-blue-400' : 'text-[#eaeae8]'}`}>
-                          {lvl.name} {isActive && "📍"}
-                        </span>
-                        <span className="text-[9px] font-mono bg-[#27272a] text-[#aaaaaa] px-1.5 py-0.5 rounded">
-                          Elev: {lvl.elevation.toFixed(1)}m
-                        </span>
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex-1 min-w-0">
+                          <input
+                            type="text"
+                            value={lvl.name}
+                            onChange={(e) => {
+                              e.stopPropagation();
+                              onUpdateLevel({ ...lvl, name: e.target.value });
+                            }}
+                            onClick={(e) => e.stopPropagation()}
+                            className="bg-[#121214] border border-[#2e2e2e] hover:border-[#444] focus:border-[#007acc] px-2 py-0.5 rounded font-bold font-mono text-[11px] text-white focus:outline-none w-full"
+                          />
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className="text-[9px] font-mono bg-[#27272a] text-[#aaaaaa] px-1.5 py-0.5 rounded shrink-0">
+                            Elev: {lvl.elevation.toFixed(1)}m
+                          </span>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteLevel(lvl.id);
+                            }}
+                            disabled={levels.length <= 1}
+                            className={`p-1 rounded transition-colors shrink-0 ${
+                              levels.length <= 1 
+                                ? "text-[#555] bg-transparent cursor-not-allowed" 
+                                : "text-red-400 hover:text-white bg-red-950/20 hover:bg-red-900/60"
+                            }`}
+                            title={levels.length <= 1 ? "Cannot delete the last remaining story." : "Delete this story and all its elements"}
+                          >
+                            <Trash className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center justify-between text-[10px] font-mono text-[#aaaaaa]/70">
-                        <div>Story Height: <strong>{lvl.height}m</strong></div>
-                        <div className="flex gap-2">
-                          <span title="Support pillars">Pillars: <strong>{floorColsCount}</strong></span>
-                          <span title="Concrete beams">Beams: <strong>{floorBeamsCount}</strong></span>
-                          <span title="Subfloor panels">Slabs: <strong>{floorSlabsCount}</strong></span>
+
+                      <div className="flex items-center justify-between text-[10px] font-mono gap-1.5">
+                        <div className="flex items-center gap-1">
+                          <span className="text-[#888888]">Height:</span>
+                          <input
+                            type="number"
+                            step="0.1"
+                            min="1.0"
+                            value={lvl.height}
+                            onChange={(e) => {
+                              e.stopPropagation();
+                              const val = parseFloat(e.target.value);
+                              onUpdateLevel({ ...lvl, height: isNaN(val) ? 3.0 : val });
+                            }}
+                            onClick={(e) => e.stopPropagation()}
+                            className="bg-[#121214] border border-[#2e2e2e] hover:border-[#444] focus:border-[#007acc] px-1.5 py-0.5 rounded font-mono text-[10px] text-white focus:outline-none w-14"
+                          />
+                          <span className="text-[#888888]">m</span>
+                        </div>
+                        <div className="flex gap-1.5 text-[#aaaaaa]/70 shrink-0">
+                          <span title="Support pillars">col: <strong>{floorColsCount}</strong></span>
+                          <span title="Concrete beams">bm: <strong>{floorBeamsCount}</strong></span>
+                          <span title="Subfloor panels">slab: <strong>{floorSlabsCount}</strong></span>
                         </div>
                       </div>
                     </div>
                   );
                 })}
+              </div>
+            </div>
+
+            {/* Create structural story / floor space */}
+            <div className="p-3 bg-[#1e1e1e] border border-[#3c3c3c] rounded-lg space-y-2.5">
+              <span className="font-mono text-[10px] text-white font-extrabold uppercase block tracking-wider">➕ ADD NEW STORY LEVEL</span>
+              <div className="space-y-3">
+                <div className="space-y-1">
+                  <label className="block text-[8px] uppercase font-mono font-bold text-[#888888]">Story Title / Floor Name</label>
+                  <input
+                    type="text"
+                    value={newLvlName}
+                    onChange={(e) => setNewLvlName(e.target.value)}
+                    placeholder="e.g. Third Floor, Penthouse"
+                    className="w-full bg-[#1b1b1b] border border-[#3c3c3c] rounded p-1.5 text-xs text-white outline-none font-mono focus:border-[#007acc]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[8px] uppercase font-mono font-bold text-[#888888]">Story Height (meters)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="1.0"
+                    value={newLvlHeight}
+                    onChange={(e) => setNewLvlHeight(e.target.value)}
+                    placeholder="3.0"
+                    className="w-full bg-[#1b1b1b] border border-[#3c3c3c] rounded p-1.5 text-xs text-white outline-none font-mono focus:border-[#007acc]"
+                  />
+                </div>
+                <button
+                  onClick={() => {
+                    const heightVal = parseFloat(newLvlHeight) || 3.0;
+                    const finalName = newLvlName.trim() || `Story Level ${levels.length + 1}`;
+                    onAddLevel(finalName, heightVal);
+                    setNewLvlName("");
+                  }}
+                  className="w-full py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-mono font-black rounded uppercase tracking-wider shadow-md space-x-1 border border-blue-500/50 cursor-pointer flex justify-center items-center"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Insert Story Level</span>
+                </button>
               </div>
             </div>
 
@@ -2342,12 +2443,16 @@ EOF`;
                       const srcVal = srcSelect.value;
                       const destVal = destSelect.value;
                       if (srcVal === destVal) {
-                        alert("Error: Source floor and destination target floor must be different.");
+                        showAlert("Cloning Blocked", "Error: Source floor and destination target floor must be different.");
                         return;
                       }
-                      if (confirm(`Are you sure you want to clone structural elements from ${levels.find(l => l.id === srcVal)?.name} to ${levels.find(l => l.id === destVal)?.name}? This will replace existing elements on the destination floor.`)) {
-                        onCopyLevelElements(srcVal, destVal);
-                      }
+                      showConfirm(
+                        "Clone Story Layout",
+                        `Are you sure you want to clone structural elements from ${levels.find(l => l.id === srcVal)?.name || "source story"} to ${levels.find(l => l.id === destVal)?.name || "target story"}? This will overwrite or add to existing columns, beams, and slabs on the destination floor.`,
+                        () => {
+                          onCopyLevelElements(srcVal, destVal);
+                        }
+                      );
                     }
                   }}
                   className="w-full py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-mono font-black rounded uppercase tracking-wider shadow-md active:scale-[98.5%] transition-all cursor-pointer flex justify-center items-center gap-1.5 animate-pulse"

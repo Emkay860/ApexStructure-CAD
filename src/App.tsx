@@ -183,6 +183,47 @@ export default function App() {
   const [isSiteOffline, setIsSiteOffline] = useState(!window.navigator.onLine);
   const [selectedElement, setSelectedElement] = useState<{ type: "column" | "beam" | "slab"; id: string } | null>(null);
 
+  // Global React Custom Alert & Custom Confirm modal state
+  const [modalConfig, setModalConfig] = useState<{
+    isOpen: boolean;
+    type: "alert" | "confirm";
+    title: string;
+    message: string;
+    onConfirm?: () => void;
+    onCancel?: () => void;
+  }>({
+    isOpen: false,
+    type: "alert",
+    title: "",
+    message: ""
+  });
+
+  const showAlert = (title: string, message: string) => {
+    setModalConfig({
+      isOpen: true,
+      type: "alert",
+      title,
+      message
+    });
+  };
+
+  const showConfirm = (title: string, message: string, onConfirm: () => void, onCancel?: () => void) => {
+    setModalConfig({
+      isOpen: true,
+      type: "confirm",
+      title,
+      message,
+      onConfirm: () => {
+        onConfirm();
+        setModalConfig(prev => ({ ...prev, isOpen: false }));
+      },
+      onCancel: () => {
+        if (onCancel) onCancel();
+        setModalConfig(prev => ({ ...prev, isOpen: false }));
+      }
+    });
+  };
+
   // Synchronize design checks in real-time on project state changes
   useEffect(() => {
     const calculatedCols = project.columns.map(c => ({
@@ -390,7 +431,7 @@ export default function App() {
       beams: [...otherLevelsBeams, ...newBeams],
       slabs: [...otherLevelsSlabs, ...newSlabs]
     });
-    alert(`Successfully synchronized ${columnsToCopy.length} pillars, ${beamsToCopy.length} beams, and ${slabsToCopy.length} slabs to ${project.levels?.find(l => l.id === toLvlId)?.name || 'target floor'}!`);
+    showAlert("Sync Completed", `Successfully synchronized ${columnsToCopy.length} pillars, ${beamsToCopy.length} beams, and ${slabsToCopy.length} slabs to ${project.levels?.find(l => l.id === toLvlId)?.name || 'target floor'}!`);
   };
 
   const handleUpdateColumn = (updatedCol: Column) => {
@@ -459,6 +500,90 @@ export default function App() {
     });
   };
 
+  const handleAddLevel = (name: string, height: number) => {
+    const currentLevels = project.levels || DEFAULT_LEVELS;
+    const sortedLevels = [...currentLevels].sort((a, b) => a.elevation - b.elevation);
+    const lastLvl = sortedLevels[sortedLevels.length - 1];
+    const nextElevation = lastLvl ? lastLvl.elevation + lastLvl.height : 0.0;
+
+    const newLvl: Level = {
+      id: `lvl_${Date.now()}`,
+      name,
+      elevation: nextElevation,
+      height
+    };
+
+    const updatedLevels = [...currentLevels, newLvl];
+    saveCoreProjectUpdate({
+      ...project,
+      levels: updatedLevels
+    });
+  };
+
+  const handleDeleteLevel = (levelId: string) => {
+    const currentLevels = project.levels || DEFAULT_LEVELS;
+    if (currentLevels.length <= 1) {
+      showAlert("Delete Blocked", "Error: You must have at least one story level left in the project.");
+      return;
+    }
+
+    showConfirm(
+      "Delete Story Level",
+      "Are you sure you want to delete this story level and ALL of its associated structural elements (support pillars, concrete beams, and subfloor slabs)? This action is completely irreversible.",
+      () => {
+        const remainingColumns = project.columns.filter(c => c.levelId !== levelId);
+        const remainingBeams = project.beams.filter(b => b.levelId !== levelId);
+        const remainingSlabs = project.slabs.filter(s => s.levelId !== levelId);
+        const remainingLevels = currentLevels.filter(l => l.id !== levelId);
+
+        // Re-calculate elevations
+        const sortedLevels = [...remainingLevels].sort((a, b) => a.elevation - b.elevation);
+        let currentElevation = 0.0;
+        const recalculatedLevels = sortedLevels.map((lvl, index) => {
+          const updatedLvl = {
+            ...lvl,
+            elevation: index === 0 ? 0.0 : currentElevation
+          };
+          currentElevation += lvl.height;
+          return updatedLvl;
+        });
+
+        if (activeLevelId === levelId) {
+          setActiveLevelId(recalculatedLevels[0].id);
+        }
+
+        saveCoreProjectUpdate({
+          ...project,
+          levels: recalculatedLevels,
+          columns: remainingColumns,
+          beams: remainingBeams,
+          slabs: remainingSlabs
+        });
+      }
+    );
+  };
+
+  const handleUpdateLevel = (updatedLvl: Level) => {
+    const currentLevels = project.levels || DEFAULT_LEVELS;
+    const reordered = currentLevels.map(l => l.id === updatedLvl.id ? updatedLvl : l);
+    
+    const sorted = [...reordered].sort((a, b) => a.elevation - b.elevation);
+    let currentElevation = 0.0;
+    const withRecalculatedElevation = sorted.map((lvl, index) => {
+      const updated = {
+        ...lvl,
+        elevation: index === 0 ? 0.0 : currentElevation
+      };
+      currentElevation += lvl.height;
+      return updated;
+    });
+
+    saveCoreProjectUpdate({
+      ...project,
+      levels: withRecalculatedElevation
+    });
+  };
+
   // Download project as offline .mjm JSON file
   const handleDownloadProject = () => {
     const rawJSON = JSON.stringify(project, null, 2);
@@ -485,12 +610,12 @@ export default function App() {
           setProject(parsed);
           localStorage.setItem("apexstructure_active_project", JSON.stringify(parsed));
           setSelectedElement(null);
-          alert("Project successfully restored from offline backup element!");
+          showAlert("Backup Restored", "Project successfully restored from offline backup file!");
         } else {
-          alert("Error: Incompatible .mjm file configuration.");
+          showAlert("Incompatible File", "Error: Incompatible .mjm file configuration.");
         }
       } catch (err) {
-        alert("Error parsing backup JSON metadata. Ensure it is a valid project file.");
+        showAlert("Parsing Error", "Error parsing backup JSON metadata. Ensure it is a valid project file.");
       }
     };
     reader.readAsText(file);
@@ -498,27 +623,31 @@ export default function App() {
 
   // Reset to optimal Lekki duplex model template
   const handleResetTemplate = () => {
-    if (window.confirm("Restore CAD board back to the preloaded 2-storey clinic template? Unsaved custom progress will details reset.")) {
-      const fresh: Project = {
-        id: "proj_lekki_1",
-        name: "Lekki Dual-Storey Health Center Block",
-        location: "Lekki Phase 1, Lagos State",
-        client: "Royal Medical Care Foundation Ltd",
-        designedBy: "Engr. Yusuf Alao, COREN Reg.",
-        checkedBy: "Engr. Fatima Musa, FNSE",
-        date: "2026-06-09",
-        buildingType: BuildingType.RESIDENTIAL,
-        gridLines: DEFAULT_GRID_LINES,
-        columns: DEFAULT_COLUMNS,
-        beams: DEFAULT_BEAMS,
-        slabs: DEFAULT_SLABS,
-        materials: DEFAULT_MATERIALS,
-        rates: DEFAULT_MARKET_RATES
-      };
-      setProject(fresh);
-      setSelectedElement(null);
-      localStorage.setItem("apexstructure_active_project", JSON.stringify(fresh));
-    }
+    showConfirm(
+      "Restore Clinic Template",
+      "Are you sure you want to restore the CAD board back to the preloaded Lekki duplex clinic template? Unsaved custom progress will be lost.",
+      () => {
+        const fresh: Project = {
+          id: "proj_lekki_1",
+          name: "Lekki Dual-Storey Health Center Block",
+          location: "Lekki Phase 1, Lagos State",
+          client: "Royal Medical Care Foundation Ltd",
+          designedBy: "Engr. Yusuf Alao, COREN Reg.",
+          checkedBy: "Engr. Fatima Musa, FNSE",
+          date: "2026-06-09",
+          buildingType: BuildingType.RESIDENTIAL,
+          gridLines: DEFAULT_GRID_LINES,
+          columns: DEFAULT_COLUMNS,
+          beams: DEFAULT_BEAMS,
+          slabs: DEFAULT_SLABS,
+          materials: DEFAULT_MATERIALS,
+          rates: DEFAULT_MARKET_RATES
+        };
+        setProject(fresh);
+        setSelectedElement(null);
+        localStorage.setItem("apexstructure_active_project", JSON.stringify(fresh));
+      }
+    );
   };
 
   // Aggregate stats parameters for visual dashboards
@@ -763,6 +892,11 @@ export default function App() {
             setSelectedElement={setSelectedElement}
             onDeleteMultipleElements={handleDeleteMultipleElements}
             onUpdateGridLines={handleUpdateGridLines}
+            onAddLevel={handleAddLevel}
+            onDeleteLevel={handleDeleteLevel}
+            onUpdateLevel={handleUpdateLevel}
+            showAlert={showAlert}
+            showConfirm={showConfirm}
           />
         )}
 
@@ -796,6 +930,58 @@ export default function App() {
           <span className="text-[#999999] hover:text-[#cccccc] transition-colors">Licensed under COREN & BESIC Standard Regulations</span>
         </div>
       </footer>
+
+      {/* 6. CUSTOM MODAL / DIALOG OVERLAY */}
+      {modalConfig.isOpen && (
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-xs z-[9999] flex items-center justify-center p-4">
+          <div className="bg-[#1c1c1e] border border-[#2d2d30] rounded-xl max-w-md w-full shadow-2xl overflow-hidden font-sans text-white">
+            <div className="p-5 flex items-start gap-3.5">
+              <div className="p-2 bg-yellow-500/10 rounded-lg text-yellow-500 shrink-0 select-none">
+                <AlertCircle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1.5 flex-1">
+                <h3 className="text-sm font-bold font-mono tracking-wide text-gray-100 uppercase">
+                  {modalConfig.title}
+                </h3>
+                <p className="text-xs text-[#cccccc] leading-relaxed">
+                  {modalConfig.message}
+                </p>
+              </div>
+            </div>
+            
+            <div className="bg-[#141416] px-5 py-3.5 border-t border-[#2d2d30] flex items-center justify-end gap-2.5">
+              {modalConfig.type === "confirm" ? (
+                <>
+                  <button
+                    onClick={() => {
+                      if (modalConfig.onCancel) modalConfig.onCancel();
+                      setModalConfig(prev => ({ ...prev, isOpen: false }));
+                    }}
+                    className="px-3.5 py-1.5 hover:bg-[#27272a] hover:text-white rounded text-xs font-mono font-bold text-[#aaaaaa] border border-[#2d2d30] transition-colors cursor-pointer"
+                  >
+                    CANCEL
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (modalConfig.onConfirm) modalConfig.onConfirm();
+                    }}
+                    className="px-4 py-1.5 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white rounded text-xs font-mono font-extrabold tracking-wider shadow-md transition-all cursor-pointer border border-rose-500/50"
+                  >
+                    PROCEED
+                  </button>
+                </>
+              ) : (
+                <button
+                  onClick={() => setModalConfig(prev => ({ ...prev, isOpen: false }))}
+                  className="px-4 py-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded text-xs font-mono font-extrabold tracking-wider shadow-md transition-all cursor-pointer border border-blue-500/50"
+                >
+                  OKAY
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );
