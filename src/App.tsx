@@ -14,7 +14,8 @@ import {
   ColumnShape, 
   BlockType, 
   MaterialProperties, 
-  MarketRates 
+  MarketRates,
+  Level
 } from "./types";
 import { designBeam, designColumn, designSlab, aggregateProjectQuantities } from "./utils/engineering";
 import CADCanvas from "./components/CADCanvas";
@@ -38,6 +39,13 @@ import {
   Wifi, 
   WifiOff 
 } from "lucide-react";
+
+const DEFAULT_LEVELS: Level[] = [
+  { id: "lvl_ground", name: "Ground Floor", elevation: 0.0, height: 3.0 },
+  { id: "lvl_first", name: "First Floor", elevation: 3.0, height: 3.0 },
+  { id: "lvl_second", name: "Second Floor", elevation: 6.0, height: 3.0 },
+  { id: "lvl_roof", name: "Roof Level", elevation: 9.0, height: 3.0 }
+];
 
 // Pre-populated optimal Lekki commercial template structure
 const DEFAULT_GRID_LINES: GridLine[] = [
@@ -118,30 +126,58 @@ const DEFAULT_MARKET_RATES: MarketRates = {
 export default function App() {
   const [project, setProject] = useState<Project>(() => {
     const saved = localStorage.getItem("apexstructure_active_project") || localStorage.getItem("naijastructure_active_project");
+    let loaded: Project;
     if (saved) {
       try {
-        return JSON.parse(saved);
+        loaded = JSON.parse(saved);
       } catch (e) {
         console.error("Failed to load cached project:", e);
+        loaded = {
+          id: "proj_lekki_1",
+          name: "Lekki Multi-Storey Health Center Block",
+          location: "Lekki Phase 1, Lagos State",
+          client: "Royal Medical Care Foundation Ltd",
+          designedBy: "Engr. Yusuf Alao, COREN Reg.",
+          checkedBy: "Engr. Fatima Musa, FNSE",
+          date: "2026-06-09",
+          buildingType: BuildingType.RESIDENTIAL,
+          gridLines: DEFAULT_GRID_LINES,
+          columns: DEFAULT_COLUMNS,
+          beams: DEFAULT_BEAMS,
+          slabs: DEFAULT_SLABS,
+          materials: DEFAULT_MATERIALS,
+          rates: DEFAULT_MARKET_RATES
+        };
       }
+    } else {
+      loaded = {
+        id: "proj_lekki_1",
+        name: "Lekki Multi-Storey Health Center Block",
+        location: "Lekki Phase 1, Lagos State",
+        client: "Royal Medical Care Foundation Ltd",
+        designedBy: "Engr. Yusuf Alao, COREN Reg.",
+        checkedBy: "Engr. Fatima Musa, FNSE",
+        date: "2026-06-09",
+        buildingType: BuildingType.RESIDENTIAL,
+        gridLines: DEFAULT_GRID_LINES,
+        columns: DEFAULT_COLUMNS,
+        beams: DEFAULT_BEAMS,
+        slabs: DEFAULT_SLABS,
+        materials: DEFAULT_MATERIALS,
+        rates: DEFAULT_MARKET_RATES
+      };
     }
-    return {
-      id: "proj_lekki_1",
-      name: "Lekki Dual-Storey Health Center Block",
-      location: "Lekki Phase 1, Lagos State",
-      client: "Royal Medical Care Foundation Ltd",
-      designedBy: "Engr. Yusuf Alao, COREN Reg.",
-      checkedBy: "Engr. Fatima Musa, FNSE",
-      date: "2026-06-09",
-      buildingType: BuildingType.RESIDENTIAL,
-      gridLines: DEFAULT_GRID_LINES,
-      columns: DEFAULT_COLUMNS,
-      beams: DEFAULT_BEAMS,
-      slabs: DEFAULT_SLABS,
-      materials: DEFAULT_MATERIALS,
-      rates: DEFAULT_MARKET_RATES
-    };
+
+    if (!loaded.levels || loaded.levels.length === 0) {
+      loaded.levels = DEFAULT_LEVELS;
+    }
+    loaded.columns = loaded.columns.map(c => ({ ...c, levelId: c.levelId || "lvl_ground" }));
+    loaded.beams = loaded.beams.map(b => ({ ...b, levelId: b.levelId || "lvl_ground" }));
+    loaded.slabs = loaded.slabs.map(s => ({ ...s, levelId: s.levelId || "lvl_ground" }));
+    return loaded;
   });
+
+  const [activeLevelId, setActiveLevelId] = useState<string>("lvl_ground");
 
   const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<"workspace" | "detailing" | "calcs" | "boq" | "settings">("workspace");
   const [isSiteOffline, setIsSiteOffline] = useState(!window.navigator.onLine);
@@ -151,7 +187,15 @@ export default function App() {
   useEffect(() => {
     const calculatedCols = project.columns.map(c => ({
       ...c,
-      calcResult: designColumn(c, project.beams, project.slabs, project.gridLines, project.materials)
+      calcResult: designColumn(
+        c, 
+        project.beams, 
+        project.slabs, 
+        project.gridLines, 
+        project.materials,
+        project.columns,
+        project.levels
+      )
     }));
     
     const calculatedBeams = project.beams.map(b => ({
@@ -186,7 +230,15 @@ export default function App() {
     // Also re-run element calculations before committing
     const finalCols = updatedProject.columns.map(c => ({
       ...c,
-      calcResult: designColumn(c, updatedProject.beams, updatedProject.slabs, updatedProject.gridLines, updatedProject.materials)
+      calcResult: designColumn(
+        c, 
+        updatedProject.beams, 
+        updatedProject.slabs, 
+        updatedProject.gridLines, 
+        updatedProject.materials,
+        updatedProject.columns,
+        updatedProject.levels
+      )
     }));
 
     const finalBeams = updatedProject.beams.map(b => ({
@@ -228,6 +280,7 @@ export default function App() {
   const handleAddColumn = (gxId: string, gyId: string) => {
     const newCol: Column = {
       id: `col_${Date.now()}`,
+      levelId: activeLevelId,
       gridXId: gxId,
       gridYId: gyId,
       shape: ColumnShape.RECTANGULAR,
@@ -259,6 +312,7 @@ export default function App() {
 
     const newBeam: Beam = {
       id: `beam_${Date.now()}`,
+      levelId: activeLevelId,
       name: `FB${project.beams.length + 1}`,
       startGridXId: sgx,
       startGridYId: sgy,
@@ -282,6 +336,7 @@ export default function App() {
   const handleAddSlab = (gx1: string, gx2: string, gy1: string, gy2: string) => {
     const newSlab: Slab = {
       id: `slab_${Date.now()}`,
+      levelId: activeLevelId,
       gridX1Id: gx1,
       gridX2Id: gx2,
       gridY1Id: gy1,
@@ -296,6 +351,46 @@ export default function App() {
       slabs: [...project.slabs, newSlab]
     });
     setSelectedElement({ type: "slab", id: newSlab.id });
+  };
+
+  const handleCopyLevelElements = (fromLvlId: string, toLvlId: string) => {
+    const columnsToCopy = project.columns.filter(c => c.levelId === fromLvlId);
+    const beamsToCopy = project.beams.filter(b => b.levelId === fromLvlId);
+    const slabsToCopy = project.slabs.filter(s => s.levelId === fromLvlId);
+
+    const otherLevelsColumns = project.columns.filter(c => c.levelId !== toLvlId);
+    const otherLevelsBeams = project.beams.filter(b => b.levelId !== toLvlId);
+    const otherLevelsSlabs = project.slabs.filter(s => s.levelId !== toLvlId);
+
+    const now = Date.now();
+    const newColumns = columnsToCopy.map((c, idx) => ({
+      ...c,
+      id: `col_${now}_copy_${idx}`,
+      levelId: toLvlId,
+      calcResult: undefined
+    }));
+
+    const newBeams = beamsToCopy.map((b, idx) => ({
+      ...b,
+      id: `beam_${now}_copy_${idx}`,
+      levelId: toLvlId,
+      calcResult: undefined
+    }));
+
+    const newSlabs = slabsToCopy.map((s, idx) => ({
+      ...s,
+      id: `slab_${now}_copy_${idx}`,
+      levelId: toLvlId,
+      calcResult: undefined
+    }));
+
+    saveCoreProjectUpdate({
+      ...project,
+      columns: [...otherLevelsColumns, ...newColumns],
+      beams: [...otherLevelsBeams, ...newBeams],
+      slabs: [...otherLevelsSlabs, ...newSlabs]
+    });
+    alert(`Successfully synchronized ${columnsToCopy.length} pillars, ${beamsToCopy.length} beams, and ${slabsToCopy.length} slabs to ${project.levels?.find(l => l.id === toLvlId)?.name || 'target floor'}!`);
   };
 
   const handleUpdateColumn = (updatedCol: Column) => {
@@ -645,6 +740,12 @@ export default function App() {
         
         {activeWorkspaceTab === "workspace" && (
           <CADCanvas
+            project={project}
+            onUpdateProject={saveCoreProjectUpdate}
+            activeLevelId={activeLevelId}
+            setActiveLevelId={setActiveLevelId}
+            levels={project.levels || DEFAULT_LEVELS}
+            onCopyLevelElements={handleCopyLevelElements}
             gridLines={project.gridLines}
             columns={project.columns}
             beams={project.beams}

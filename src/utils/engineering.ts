@@ -466,57 +466,122 @@ export function designBeam(beam: Beam, sls: Slab[], gridLines: any[], mats: Mate
 }
 
 /**
+ * Calculates the local floor-only axial load for a single column (not including levels above).
+ */
+export function calculateFloorOnlyColumnLoads(
+  column: Column,
+  beams: Beam[],
+  sls: Slab[],
+  gridLines: any[],
+  mats: MaterialProperties
+): { Gk: number; Qk: number } {
+  const b = column.width;
+  const h = column.depth;
+  const height = column.height;
+  
+  // 1. Column vertical self weight: Volume(m³) * density (kN/m³)
+  let Gk = (b / 1000) * (h / 1000) * height * mats.concreteDensity;
+  let Qk = 0;
+
+  // Filter beams and slabs to ONLY the column's level
+  const levelBeams = beams.filter(bm => bm.levelId === column.levelId);
+  const levelSlabs = sls.filter(s => s.levelId === column.levelId);
+
+  const designArea = column.tributaryArea;
+
+  // 2. Tributary slabs self weight and live loading
+  levelSlabs.forEach(s => {
+    const sSpans = getSlabBoundarySpans(s, gridLines);
+    const totalSlabArea = sSpans.spanX * sSpans.spanY;
+    const tributaryShare = designArea > 0 ? designArea : (totalSlabArea / 4);
+    
+    // Slab self-weight (thickness in meters * density) + finishes + permanent partitions
+    const slabSelfWeight = (s.thickness / 1000) * mats.concreteDensity;
+    const slabGk = slabSelfWeight + s.finishesLoad + s.partitionLoad;
+    const slabQk = s.liveLoad;
+
+    Gk += slabGk * tributaryShare;
+    Qk += slabQk * tributaryShare;
+  });
+
+  // 3. Tributary beams self weight and wall loads
+  levelBeams.forEach(bm => {
+    // If the beam is connected to this column (starts or ends at the column's grid node)
+    const isConnected = 
+      (bm.startGridXId === column.gridXId && bm.startGridYId === column.gridYId) ||
+      (bm.endGridXId === column.gridXId && bm.endGridYId === column.gridYId);
+    
+    if (isConnected) {
+      // Beam carries half its load to this joint column
+      const share = bm.spanLength / 2;
+      const beamSelfW = (bm.width / 1000) * (bm.depth / 1000) * mats.concreteDensity;
+      const blockWeight = getBlockWallUnitWeight(bm.blockWallType) * bm.wallHeight;
+      
+      Gk += (beamSelfW + blockWeight + bm.additionalDeadLoad) * share;
+      Qk += bm.additionalLiveLoad * share;
+    }
+  });
+
+  return { Gk, Qk };
+}
+
+/**
  * Designs standard column under axial loading.
  * Follows BS 8110-1:1997 equation 38 (Short braced columns carrying gravity load):
  * N = 0.35 * fcu * Ac + 0.67 * fy * Asc
  * Since we want to find steel content for a given load N:
  * Asc = (N - 0.35 * fcu * Ac) / (0.67 * fy - 0.35 * fcu)
  */
-export function designColumn(column: Column, beams: Beam[], sls: Slab[], gridLines: any[], mats: MaterialProperties): ColumnCalcResult {
+export function designColumn(
+  column: Column,
+  beams: Beam[],
+  sls: Slab[],
+  gridLines: any[],
+  mats: MaterialProperties,
+  allColumns?: Column[],
+  levels?: any[]
+): ColumnCalcResult {
   const b = column.width;
   const h = column.depth;
   const height = column.height;
   const Ac = b * h; // total cross sectional area mm²
 
-  // Compute load run aggregation:
-  // Aggregated loading consists of live/dead loads from surrounding slab tributary areas + surrounding beam runs.
-  // In residential Nigeria, tributary columns carry floor areas roughly around them (e.g. 4m * 4m = 16m²).
-  const designArea = column.tributaryArea;
+  // Calculate local level floor-only loads
+  const localLoads = calculateFloorOnlyColumnLoads(column, beams, sls, gridLines, mats);
+  let aggregatedGk = localLoads.Gk;
+  let aggregatedQk = localLoads.Qk;
 
-  // Slabs dead self weight and live loading
-  let aggregatedGk = (b / 1000) * (h / 1000) * height * mats.concreteDensity; // vertical column self weight
-  let aggregatedQk = 0;
+  let upperLevelLoadedCount = 0;
+  let accumulatedGkFromAbove = 0;
+  let accumulatedQkFromAbove = 0;
 
-  // Approximate building floor weight on columns
-  // For a typical slab of 150mm: dead load = finishes 1.5 + wall lines + partitions 1 + self 3.75 = ~6.25 kN/m²
-  sls.forEach(s => {
-    const sSpans = getSlabBoundarySpans(s, gridLines);
-    // Is column at boundaries? Estimate if column handles slab area
-    const totalSlabArea = sSpans.spanX * sSpans.spanY;
-    // Add 1/4 layout partition of panel area to this column (assuming 4 columns per slab)
-    const tributaryShare = designArea > 0 ? designArea : (totalSlabArea / 4);
-    
-    // Slab loads per m²
-    const slabSelfWeight = (s.thickness / 1000) * mats.concreteDensity;
-    const gK = slabSelfWeight + s.finishesLoad + s.partitionLoad;
-    const qK = s.liveLoad;
-
-    aggregatedGk += gK * tributaryShare;
-    aggregatedQk += qK * tributaryShare;
-  });
-
-  // Add surrounding beams self weight
-  // If column has designArea, assume 4 beams spanning ~4m on average connecting
-  beams.forEach(bm => {
-    // beam weight contribution (approximate half-span of connected beams)
-    // we take 1.5m share of self weight and block wall weight
-    const share = 2.0; // meters share
-    const bW = (bm.width / 1000) * (bm.depth / 1000) * mats.concreteDensity;
-    const blockWeight = getBlockWallUnitWeight(bm.blockWallType) * bm.wallHeight;
-    
-    aggregatedGk += (bW + blockWeight + bm.additionalDeadLoad) * share;
-    aggregatedQk += bm.additionalLiveLoad * share;
-  });
+  // Add cumulative loads from upper levels if structural multi-story layout exists
+  if (allColumns && levels && column.levelId) {
+    const currentLvl = levels.find(l => l.id === column.levelId);
+    if (currentLvl) {
+      allColumns.forEach(otherCol => {
+        // Must be at the SAME grid intersection, but on a level with higher elevation
+        if (
+          otherCol.id !== column.id &&
+          otherCol.gridXId === column.gridXId &&
+          otherCol.gridYId === column.gridYId &&
+          otherCol.levelId
+        ) {
+          const otherLvl = levels.find(l => l.id === otherCol.levelId);
+          if (otherLvl && otherLvl.elevation > currentLvl.elevation) {
+            // Calculate floor-only loads of that upper level column
+            const upperLoads = calculateFloorOnlyColumnLoads(otherCol, beams, sls, gridLines, mats);
+            aggregatedGk += upperLoads.Gk;
+            aggregatedQk += upperLoads.Qk;
+            
+            accumulatedGkFromAbove += upperLoads.Gk;
+            accumulatedQkFromAbove += upperLoads.Qk;
+            upperLevelLoadedCount++;
+          }
+        }
+      });
+    }
+  }
 
   // Calculate ultimate design axial load N = 1.4Gk + 1.6Qk
   const N_kN = 1.4 * aggregatedGk + 1.6 * aggregatedQk;
@@ -778,7 +843,7 @@ export function aggregateProjectQuantities(project: Project): {
 
   // 3. Columns
   project.columns.forEach(c => {
-    const res = designColumn(c, project.beams, project.slabs, project.gridLines, project.materials);
+    const res = designColumn(c, project.beams, project.slabs, project.gridLines, project.materials, project.columns, project.levels);
     totalConcreteVol += res.concreteVolume;
     totalSteelWeightKg += res.rebarWeightKg;
     totalFormworkSqM += res.formworkArea;

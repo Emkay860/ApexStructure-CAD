@@ -30,8 +30,16 @@ export interface GridLine {
   coord: number; // position in meters
 }
 
+export interface Level {
+  id: string;
+  name: string; // e.g., "Ground Floor", "First Floor"
+  elevation: number; // meters from reference ground
+  height: number; // default floor height in meters
+}
+
 export interface Column {
   id: string;
+  levelId?: string; // which story/floor this column belongs to
   name?: string; // custom name, e.g., Col-A1
   gridXId: string; // intersection point X grid id
   gridYId: string; // intersection point Y grid id
@@ -49,6 +57,7 @@ export interface Column {
 
 export interface Beam {
   id: string;
+  levelId?: string; // which story/floor this beam belongs to
   name: string; // e.g., FB1, FB2
   startGridXId: string;
   startGridYId: string;
@@ -68,6 +77,7 @@ export interface Beam {
 
 export interface Slab {
   id: string;
+  levelId?: string; // which story/floor this slab belongs to
   name?: string; // custom name, e.g., Slab-S1
   gridX1Id: string; // boundary grids
   gridX2Id: string;
@@ -115,6 +125,7 @@ export interface Project {
   date: string;
   buildingType: BuildingType;
   gridLines: GridLine[];
+  levels?: Level[];
   columns: Column[];
   beams: Beam[];
   slabs: Slab[];

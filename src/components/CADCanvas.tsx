@@ -4,11 +4,34 @@
  */
 
 import React, { useState } from "react";
-import { GridLine, Column, Beam, Slab, ColumnShape, BlockType } from "../types";
+import { GridLine, Column, Beam, Slab, ColumnShape, BlockType, Project, Level } from "../types";
 import { getBlockWallUnitWeight, getSlabBoundarySpans } from "../utils/engineering";
-import { Plus, Trash, Edit, RefreshCw } from "lucide-react";
+import { 
+  Plus, 
+  Trash, 
+  Edit, 
+  RefreshCw, 
+  ZoomIn, 
+  ZoomOut, 
+  Maximize2, 
+  Move, 
+  Copy, 
+  Upload, 
+  Layers, 
+  ChevronUp, 
+  ChevronDown, 
+  HelpCircle,
+  FileCode,
+  Sparkles
+} from "lucide-react";
 
 interface CADCanvasProps {
+  project: Project;
+  onUpdateProject: (proj: Project) => void;
+  activeLevelId: string;
+  setActiveLevelId: (id: string) => void;
+  levels: Level[];
+  onCopyLevelElements: (fromLvl: string, toLvl: string) => void;
   gridLines: GridLine[];
   columns: Column[];
   beams: Beam[];
@@ -29,6 +52,12 @@ interface CADCanvasProps {
 }
 
 export default function CADCanvas({
+  project,
+  onUpdateProject,
+  activeLevelId,
+  setActiveLevelId,
+  levels,
+  onCopyLevelElements,
   gridLines,
   columns,
   beams,
@@ -50,8 +79,10 @@ export default function CADCanvas({
   // UI states
   const [activeTabTool, setActiveTabTool] = useState<"select" | "column" | "beam" | "slab">("select");
   const [cadBackground, setCadBackground] = useState<"classic" | "light">("classic");
-  const [sidebarTab, setSidebarTab] = useState<"inspector" | "navigator" | "grid">("grid");
+  const [sidebarTab, setSidebarTab] = useState<"inspector" | "navigator" | "grid" | "levels">("grid");
   const [checkedIds, setCheckedIds] = useState<{ [key: string]: boolean }>({});
+  const [canvasMaximized, setCanvasMaximized] = useState<boolean>(false);
+  const [isDragActive, setIsDragActive] = useState<boolean>(false);
 
   const [newGridAxis, setNewGridAxis] = useState<"X" | "Y">("X");
   const [newGridLabel, setNewGridLabel] = useState("");
@@ -60,6 +91,18 @@ export default function CADCanvas({
   // Creation helpers state
   const [draftStartJunction, setDraftStartJunction] = useState<{ xId: string; yId: string } | null>(null);
   const [hoveredJunction, setHoveredJunction] = useState<{ xId: string; yId: string } | null>(null);
+
+  // Zoom & Pan states
+  const [zoom, setZoom] = useState<number>(0.95);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState<boolean>(false);
+  const [panStart, setPanStart] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  // AutoCAD Import state
+  const [dxfImportActive, setDxfImportActive] = useState<boolean>(false);
+  const [dxfOutputFeed, setDxfOutputFeed] = useState<string>("");
+  const [dxfImportScale, setDxfImportScale] = useState<number>(0.001); // Millimeter default (1mm = 0.001m)
+  const [navigatorShowCurrentFloorOnly, setNavigatorShowCurrentFloorOnly] = useState<boolean>(true);
 
   // Auto-switch to properties tab when an element is clicked/selected
   React.useEffect(() => {
@@ -72,23 +115,54 @@ export default function CADCanvas({
   const xGrids = [...gridLines].filter(g => g.axis === "X").sort((a, b) => a.coord - b.coord);
   const yGrids = [...gridLines].filter(g => g.axis === "Y").sort((a, b) => a.coord - b.coord);
 
+  // Filter project elements per floor level
+  const activeLevelColumns = columns.filter(c => c.levelId === activeLevelId);
+  const activeLevelBeams = beams.filter(b => b.levelId === activeLevelId);
+  const activeLevelSlabs = slabs.filter(s => s.levelId === activeLevelId);
+
+  const otherLevelColumns = columns.filter(c => c.levelId !== activeLevelId);
+  const otherLevelBeams = beams.filter(b => b.levelId !== activeLevelId);
+  const otherLevelSlabs = slabs.filter(s => s.levelId !== activeLevelId);
+
   // SVG Dimension mappings
   const padLeft = 80;
   const padTop = 60;
   const scaleMetersToPx = 80; // 1 meter = 80 pixels
 
-  const canvasWidth = Math.max(700, (xGrids[xGrids.length - 1]?.coord || 5) * scaleMetersToPx + padLeft * 2);
-  const canvasHeight = Math.max(500, (yGrids[yGrids.length - 1]?.coord || 5) * scaleMetersToPx + padTop * 2);
+  const canvasWidth = Math.max(900, (xGrids[xGrids.length - 1]?.coord || 5) * scaleMetersToPx + padLeft * 2);
+  const canvasHeight = Math.max(650, (yGrids[yGrids.length - 1]?.coord || 5) * scaleMetersToPx + padTop * 2);
 
   // Convert real coordinates to SVG coords
   const getX = (coord: number) => padLeft + coord * scaleMetersToPx;
   const getY = (coord: number) => canvasHeight - padTop - coord * scaleMetersToPx; // Invert to draw upwards
 
+  // Mouse pan triggers
+  const handleMouseDown = (e: React.MouseEvent) => {
+    if (e.button === 1 || (activeTabTool === "select" && e.button === 0 && !selectedElement)) {
+      setIsPanning(true);
+      setPanStart({ x: e.clientX - pan.x, y: e.clientY - pan.y });
+      e.preventDefault();
+    }
+  };
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (isPanning) {
+      setPan({
+        x: e.clientX - panStart.x,
+        y: e.clientY - panStart.y
+      });
+    }
+  };
+
+  const handleMouseUp = () => {
+    setIsPanning(false);
+  };
+
   // Handle intersection click (grid cross clicks)
   const handleJunctionClick = (gxId: string, gyId: string) => {
     if (activeTabTool === "column") {
-      // Check if column already exists
-      const exists = columns.find(c => c.gridXId === gxId && c.gridYId === gyId);
+      // Check if column already exists on this floor
+      const exists = activeLevelColumns.find(c => c.gridXId === gxId && c.gridYId === gyId);
       if (!exists) {
         onAddColumn(gxId, gyId);
       } else {
@@ -101,8 +175,8 @@ export default function CADCanvas({
         const isSamePoint = draftStartJunction.xId === gxId && draftStartJunction.yId === gyId;
         
         if (!isSamePoint) {
-          // Verify if beam already exists
-          const exists = beams.find(b => 
+          // Verify if beam already exists on this floor
+          const exists = activeLevelBeams.find(b => 
             ((b.startGridXId === draftStartJunction.xId && b.startGridYId === draftStartJunction.yId) &&
              (b.endGridXId === gxId && b.endGridYId === gyId)) ||
             ((b.startGridXId === gxId && b.startGridYId === gyId) &&
@@ -126,14 +200,14 @@ export default function CADCanvas({
         const idxEndValY = yGrids.findIndex(g => g.id === gyId);
 
         if (idxStartValX !== -1 && idxEndValX !== -1 && idxStartValY !== -1 && idxEndValY !== -1) {
-          const x1Id = xGrids[Math.min(idxStartValX, idxEndValX)].id;
           const x2Id = xGrids[Math.max(idxStartValX, idxEndValX)].id;
-          const y1Id = yGrids[Math.min(idxStartValY, idxEndValY)].id;
+          const x1Id = xGrids[Math.min(idxStartValX, idxEndValX)].id;
           const y2Id = yGrids[Math.max(idxStartValY, idxEndValY)].id;
+          const y1Id = yGrids[Math.min(idxStartValY, idxEndValY)].id;
 
           if (x1Id !== x2Id && y1Id !== y2Id) {
-            // Verify if slab already exists
-            const exists = slabs.find(s => 
+            // Verify if slab already exists on this floor
+            const exists = activeLevelSlabs.find(s => 
               s.gridX1Id === x1Id && s.gridX2Id === x2Id && s.gridY1Id === y1Id && s.gridY2Id === y2Id
             );
             if (!exists) {
@@ -146,6 +220,293 @@ export default function CADCanvas({
     }
   };
 
+  // Convert uploaded AutoCAD DXF drawing text file format into real nodes
+  const handleAutoCADImport = (text: string) => {
+    try {
+      const dxfLines = text.split(/\r?\n/).map(l => l.trim());
+      
+      let currentEntity: string | null = null;
+      let code: number | null = null;
+      let values: { [key: number]: string } = {};
+
+      const dColumns: { x: number; y: number }[] = [];
+      const dLines: { x1: number; y1: number; x2: number; y2: number }[] = [];
+
+      const commitEntity = () => {
+        if (!currentEntity) return;
+
+        if (currentEntity === "CIRCLE") {
+          const cx = parseFloat(values[10] || "0") * dxfImportScale;
+          const cy = parseFloat(values[20] || "0") * dxfImportScale;
+          dColumns.push({ x: cx, y: cy });
+        } else if (currentEntity === "LINE") {
+          const x1 = parseFloat(values[10] || "0") * dxfImportScale;
+          const y1 = parseFloat(values[20] || "0") * dxfImportScale;
+          const x2 = parseFloat(values[11] || "0") * dxfImportScale;
+          const y2 = parseFloat(values[21] || "0") * dxfImportScale;
+          dLines.push({ x1, y1, x2, y2 });
+        }
+        values = {};
+      };
+
+      for (let i = 0; i < dxfLines.length; i++) {
+        const line = dxfLines[i];
+        if (i % 2 === 0) {
+          code = parseInt(line);
+        } else {
+          if (code === 0) {
+            commitEntity();
+            currentEntity = line;
+          } else if (code !== null) {
+            values[code] = line;
+          }
+        }
+      }
+      commitEntity();
+
+      if (dColumns.length === 0 && dLines.length === 0) {
+        alert("Warning: No CIRCLE (pillars) or LINE (beams) entities detected. Check your AutoCAD layer configurations.");
+        return;
+      }
+
+      // Generate grid coordinate lines automatically to encapsulate elements optimally
+      const allX = Array.from(new Set([
+        ...dColumns.map(c => Math.round(c.x * 20) / 20),
+        ...dLines.map(l => Math.round(l.x1 * 20) / 20),
+        ...dLines.map(l => Math.round(l.x2 * 20) / 20)
+      ])).sort((a,b) => a - b);
+
+      const allY = Array.from(new Set([
+        ...dColumns.map(c => Math.round(c.y * 20) / 20),
+        ...dLines.map(l => Math.round(l.y1 * 20) / 20),
+        ...dLines.map(l => Math.round(l.y2 * 20) / 20)
+      ])).sort((a,b) => a - b);
+
+      // Map unique grid lines filtered by standard distance
+      const filteredX: number[] = [];
+      allX.forEach(x => {
+        if (!filteredX.some(existing => Math.abs(existing - x) < 0.6)) {
+          filteredX.push(x);
+        }
+      });
+      const filteredY: number[] = [];
+      allY.forEach(y => {
+        if (!filteredY.some(existing => Math.abs(existing - y) < 0.6)) {
+          filteredY.push(y);
+        }
+      });
+
+      // Construct GridLine objects
+      const importedGrids: GridLine[] = [
+        ...filteredX.map((x, idx) => ({
+          id: `gx_import_${idx}_${Date.now()}`,
+          axis: "X" as const,
+          label: String.fromCharCode(65 + (idx % 26)) + (idx >= 26 ? Math.floor(idx/26) : ""),
+          coord: x
+        })),
+        ...filteredY.map((y, idx) => ({
+          id: `gy_import_${idx}_${Date.now()}`,
+          axis: "Y" as const,
+          label: String(idx + 1),
+          coord: y
+        }))
+      ];
+
+      // Re-assign imported elements to nearest grid coordinate line intersections
+      const newColumns: Column[] = [];
+      const newBeams: Beam[] = [];
+
+      dColumns.forEach((col, cIdx) => {
+        // Find closest X and Y grid intersection
+        const bestX = importedGrids.filter(g => g.axis === "X").reduce((prev, curr) => 
+          Math.abs(curr.coord - col.x) < Math.abs(prev.coord - col.x) ? curr : prev
+        );
+        const bestY = importedGrids.filter(g => g.axis === "Y").reduce((prev, curr) => 
+          Math.abs(curr.coord - col.y) < Math.abs(prev.coord - col.y) ? curr : prev
+        );
+
+        const alreadyClaimed = newColumns.some(existing => existing.gridXId === bestX.id && existing.gridYId === bestY.id);
+        if (!alreadyClaimed) {
+          newColumns.push({
+            id: `col_dxf_${cIdx}_${Date.now()}`,
+            levelId: activeLevelId,
+            gridXId: bestX.id,
+            gridYId: bestY.id,
+            shape: ColumnShape.RECTANGULAR,
+            width: 225,
+            depth: 225,
+            height: 3.0,
+            concreteGrade: 20,
+            steelGrade: 410,
+            tributaryArea: 12,
+            axialLoadGk: 0,
+            axialLoadQk: 0
+          });
+        }
+      });
+
+      dLines.forEach((line, bIdx) => {
+        const sX = importedGrids.filter(g => g.axis === "X").reduce((prev, curr) => 
+          Math.abs(curr.coord - line.x1) < Math.abs(prev.coord - line.x1) ? curr : prev
+        );
+        const sY = importedGrids.filter(g => g.axis === "Y").reduce((prev, curr) => 
+          Math.abs(curr.coord - line.y1) < Math.abs(prev.coord - line.y1) ? curr : prev
+        );
+        const eX = importedGrids.filter(g => g.axis === "X").reduce((prev, curr) => 
+          Math.abs(curr.coord - line.x2) < Math.abs(prev.coord - line.x2) ? curr : prev
+        );
+        const eY = importedGrids.filter(g => g.axis === "Y").reduce((prev, curr) => 
+          Math.abs(curr.coord - line.y2) < Math.abs(prev.coord - line.y2) ? curr : prev
+        );
+
+        if (sX.id !== eX.id || sY.id !== eY.id) {
+          const length = Math.max(0.5, Math.sqrt(Math.pow(eX.coord - sX.coord, 2) + Math.pow(eY.coord - sY.coord, 2)));
+          newBeams.push({
+            id: `beam_dxf_${bIdx}_${Date.now()}`,
+            levelId: activeLevelId,
+            name: `AG-${bIdx + 1}`,
+            startGridXId: sX.id,
+            startGridYId: sY.id,
+            endGridXId: eX.id,
+            endGridYId: eY.id,
+            width: 225,
+            depth: 450,
+            blockWallType: BlockType.HOLLOW_9_INCH,
+            wallHeight: 2.7,
+            additionalDeadLoad: 1.0,
+            additionalLiveLoad: 0,
+            spanLength: length
+          });
+        }
+      });
+
+      // Commit the updated imported layout
+      onUpdateProject({
+        ...project,
+        gridLines: [...project.gridLines, ...importedGrids],
+        columns: [...project.columns, ...newColumns],
+        beams: [...project.beams, ...newBeams]
+      });
+
+      alert(`CAD Auto Import Complete! Successfully injected structural grid coordinate lines layout with ${newColumns.length} support pillars and ${newBeams.length} beam pathways on ${project.levels?.find(l => l.id === activeLevelId)?.name || 'Ground level'}.`);
+      setDxfImportActive(false);
+    } catch (err) {
+      alert("Error: General CAD drawing parser exception. Please ensure you are pasting / uploading standard AutoCAD text .DXF files.");
+      console.error(err);
+    }
+  };
+
+  const handleGenerateSampleDXF = () => {
+    const sample = `0
+SECTION
+2
+HEADER
+9
+$ACADVER
+1
+AC1009
+0
+ENDSEC
+0
+SECTION
+2
+ENTITIES
+0
+CIRCLE
+8
+COLUMNS
+10
+0.0
+20
+0.0
+40
+300.0
+0
+CIRCLE
+8
+COLUMNS
+10
+4000.0
+20
+0.0
+40
+300.0
+0
+CIRCLE
+8
+COLUMNS
+10
+0.0
+20
+5000.0
+40
+300.0
+0
+CIRCLE
+8
+COLUMNS
+10
+4000.0
+20
+5000.0
+40
+300.0
+0
+LINE
+8
+BEAMS
+10
+0.0
+20
+0.0
+11
+4000.0
+21
+0.0
+0
+LINE
+8
+BEAMS
+10
+0.0
+20
+5000.0
+11
+4000.0
+21
+5000.0
+0
+LINE
+8
+BEAMS
+10
+0.0
+20
+0.0
+11
+0.0
+21
+5000.0
+0
+LINE
+8
+BEAMS
+10
+4000.0
+20
+0.0
+11
+4000.0
+21
+5000.0
+0
+ENDSEC
+0
+EOF`;
+    setDxfOutputFeed(sample);
+    alert("Loaded sample DXF blueprint string into the importer. Click 'Parse and Run GA Import' above to test!");
+  };
+
   // Find concrete elements details for displaying selected sidebar inspector
   const activeCol = selectedElement?.type === "column" ? columns.find(c => c.id === selectedElement.id) : null;
   const activeBm = selectedElement?.type === "beam" ? beams.find(b => b.id === selectedElement.id) : null;
@@ -154,7 +515,7 @@ export default function CADCanvas({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-4 gap-6" id="cad_canvas_root">
       {/* Visual Canvas Panel */}
-      <div className="lg:col-span-3 flex flex-col bg-[#1e1e1e] rounded-xl border border-[#2d2d2d] overflow-hidden shadow-lg">
+      <div className={`${canvasMaximized ? "lg:col-span-4" : "lg:col-span-3"} flex flex-col bg-[#1e1e1e] rounded-xl border border-[#2d2d2d] overflow-hidden shadow-lg`}>
         {/* Navigation Toolbar */}
         <div className="flex flex-wrap items-center justify-between px-3.5 py-2 bg-[#252526] border-b border-[#2d2d2d] gap-2">
           {/* Action tools */}
@@ -205,14 +566,69 @@ export default function CADCanvas({
             </button>
           </div>
 
-          {/* Toggle background and hints */}
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] text-[#888888] hidden xl:inline font-mono">
-              {activeTabTool === "column" && "👉 Click grid intersection to map column"}
-              {activeTabTool === "beam" && (draftStartJunction ? "👉 Click end intersection point" : "👉 Click start intersection point")}
-              {activeTabTool === "slab" && (draftStartJunction ? "👉 Click opposite corner" : "👉 Choose first corner of panel")}
-              {activeTabTool === "select" && "👉 Select columns, beams or slabs to run checks"}
-            </span>
+          {/* Toggle background, story levels, zoom and hints */}
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* 1. Story Switcher Dropdown */}
+            <div className="flex items-center gap-1.5 bg-[#2d2d2d] rounded-md px-2 py-1 border border-[#3c3c3c]">
+              <Layers className="w-3.5 h-3.5 text-[#007acc]" />
+              <label className="text-[10px] font-mono font-bold text-[#aaaaaa]">FLOOR STORY:</label>
+              <select
+                value={activeLevelId}
+                onChange={(e) => {
+                  setActiveLevelId(e.target.value);
+                  setDraftStartJunction(null);
+                }}
+                className="bg-[#1e1e1e] text-white text-[11px] font-mono outline-none border border-[#444] rounded px-1.5 py-0.5 cursor-pointer"
+              >
+                {levels.map(lvl => (
+                  <option key={lvl.id} value={lvl.id}>
+                    {lvl.name} (H: {lvl.height}m)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* 2. AutoCAD DXF GA Importer Activator */}
+            <button
+              onClick={() => {
+                setDxfImportActive(!dxfImportActive);
+              }}
+              className={`px-2.5 py-1 rounded text-[10.5px] font-mono font-bold flex items-center gap-1.5 transition-all border cursor-pointer ${
+                dxfImportActive
+                  ? "bg-yellow-500 text-black border-yellow-600"
+                  : "bg-yellow-600/10 text-yellow-400 hover:bg-yellow-600/20 border-yellow-500/20"
+              }`}
+              title="Import drawn General arrangement drawings from AutoCAD DXF file for this floor"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>IMPORT GA DRAWING</span>
+            </button>
+
+            {/* 3. Zoom Controls */}
+            <div className="flex bg-[#2d2d2d] rounded p-0.5 border border-[#3c3c3c] items-center gap-0.5">
+              <button
+                onClick={() => setZoom(prev => Math.min(4.0, prev + 0.1))}
+                className="p-1 hover:bg-[#383838] hover:text-white rounded text-xs text-[#cccccc] cursor-pointer"
+                title="Zoom In (Max 400%)"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => setZoom(prev => Math.max(0.1, prev - 0.1))}
+                className="p-1 hover:bg-[#383838] hover:text-white rounded text-xs text-[#cccccc] cursor-pointer"
+                title="Zoom Out (Min 10%)"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => { setZoom(0.95); setPan({ x: 0, y: 0 }); }}
+                className="p-1 hover:bg-[#383838] hover:text-white rounded text-xs text-[#cccccc] cursor-pointer"
+                title="Reset Fit"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-[9px] font-mono font-bold text-gray-500 px-1 select-none">{(zoom * 100).toFixed(0)}%</span>
+            </div>
 
             <div className="flex bg-[#2d2d2d] rounded p-0.5 border border-[#3c3c3c]">
               <button
@@ -234,27 +650,182 @@ export default function CADCanvas({
                 LIGHT SHEET
               </button>
             </div>
+
+            <div className="flex bg-[#2d2d2d] rounded p-0.5 border border-[#3c3c3c]">
+              <button
+                onClick={() => setCanvasMaximized(!canvasMaximized)}
+                className={`px-2 py-0.5 rounded text-[10px] font-mono font-extrabold transition-all flex items-center gap-1 cursor-pointer ${
+                  canvasMaximized ? "bg-[#007acc] text-white border border-[#0098ff]" : "text-[#8cb4ff] hover:text-white"
+                }`}
+                id="btn_workspace_maximize"
+                title="Show larger structure layout area by folding inspector panel"
+              >
+                <Maximize2 className="w-3 h-3 text-[#00a2ff]" />
+                <span>{canvasMaximized ? "📐 COMPACT VIEW" : "🖥️ MAXIMIZE DESIGNER"}</span>
+              </button>
+            </div>
           </div>
         </div>
 
         {/* CAD Canvas Viewer Container */}
         <div 
-          className="flex-1 overflow-auto p-4 flex items-center justify-center transition-colors min-h-[450px]"
+          className="flex-1 overflow-hidden p-4 flex items-center justify-center transition-all duration-300 min-h-[640px] xl:min-h-[750px] relative cursor-grab active:cursor-grabbing"
+          onMouseDown={handleMouseDown}
+          onMouseMove={handleMouseMove}
+          onMouseUp={handleMouseUp}
+          onMouseLeave={handleMouseUp}
+          onWheel={(e) => {
+            const zoomFactor = 0.05;
+            if (e.deltaY < 0) {
+              setZoom(prev => Math.min(4.0, prev + zoomFactor));
+            } else {
+              setZoom(prev => Math.max(0.1, prev - zoomFactor));
+            }
+          }}
           style={{
             backgroundColor: cadBackground === "classic" ? "#090d16" : "#F8FAFC",
             backgroundImage: cadBackground === "classic" 
               ? "radial-gradient(rgba(255,255,255,0.06) 1px, transparent 0)"
               : "radial-gradient(#CBD5E1 1px, transparent 0)",
-            backgroundSize: "20px 20px"
+            backgroundSize: `${20 * zoom}px ${20 * zoom}px`
           }}
         >
-          <div className="relative" style={{ width: canvasWidth, height: canvasHeight }}>
+          {/* AutoCAD DXF Importer Overlay Panel */}
+          {dxfImportActive && (
+            <div className="absolute top-4 left-4 right-4 bg-[#18181b] border border-yellow-500/30 rounded-xl p-4 shadow-xl z-30 max-w-2xl mx-auto text-[#e4e4e7] animate-fadeIn">
+              <div className="flex items-center justify-between border-b border-[#2d2d30] pb-2 mb-3">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-yellow-500" />
+                  <span className="font-mono font-bold text-xs uppercase tracking-wider text-yellow-400">AutoCAD GA Drawing Importer (DXF)</span>
+                </div>
+                <button 
+                  onClick={() => setDxfImportActive(false)} 
+                  className="text-[#9e9e9e] hover:text-white text-xs font-mono font-bold px-1.5 py-0.5 hover:bg-[#333] rounded cursor-pointer"
+                >
+                  ✕ CLOSE
+                </button>
+              </div>
+
+              <p className="text-[11px] text-[#acacb1] mb-3 leading-relaxed">
+                Skip manually sketching support systems! Import General Arrangement (GA) alignments from DXF exports. We parse AutoCAD <code className="bg-[#27272a] text-[#f4f4f5] px-1 py-0.5 rounded">CIRCLE</code> commands as columns, and <code className="bg-[#27272a] text-[#f4f4f5] px-1 py-0.5 rounded">LINE</code> commands as beams.
+              </p>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-[10px] font-mono font-extrabold text-[#9e9e9e] mb-1">1. MEASUREMENT UNIT SYSTEM</label>
+                  <select 
+                    value={dxfImportScale}
+                    onChange={(e) => setDxfImportScale(parseFloat(e.target.value))}
+                    className="w-full bg-[#27272a] text-white text-xs font-mono outline-none border border-[#3f3f46] rounded p-1.5 cursor-pointer"
+                  >
+                    <option value={0.001}>AutoCAD Millimeters (1 unit = 1mm / 1000mm = 1m) - Standard Structural drafting</option>
+                    <option value={1.0}>AutoCAD Meters (1 unit = 1 meter) - Architectural drafting</option>
+                    <option value={0.0254}>AutoCAD Inches (1 unit = 1 inch)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <div className="flex justify-between items-center mb-1">
+                    <label className="block text-[10px] font-mono font-extrabold text-[#9e9e9e]">2. PASTE DXF BLUEPRINT CODE OR DRAG FILE HERE</label>
+                    <button 
+                      onClick={handleGenerateSampleDXF}
+                      className="text-[10px] text-yellow-400 hover:underline hover:text-yellow-300 font-mono flex items-center gap-1 cursor-pointer"
+                    >
+                      💡 Use Demo Template DXF Layout
+                    </button>
+                  </div>
+
+                  {/* Drag & Drop File Upload Area */}
+                  <div 
+                    onDragOver={(e) => { e.preventDefault(); setIsDragActive(true); }}
+                    onDragLeave={() => setIsDragActive(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDragActive(false);
+                      const file = e.dataTransfer.files?.[0];
+                      if (file) {
+                        const reader = new FileReader();
+                        reader.onload = (event) => {
+                          if (event.target?.result) {
+                            setDxfOutputFeed(event.target.result as string);
+                          }
+                        };
+                        reader.readAsText(file);
+                      }
+                    }}
+                    className={`border-2 border-dashed rounded-lg p-5 mb-3 flex flex-col items-center justify-center transition-all cursor-pointer ${
+                      isDragActive 
+                        ? "border-yellow-500 bg-yellow-500/10" 
+                        : "border-[#3f3f46] bg-[#1e1e20] hover:border-yellow-500/50 hover:bg-[#202023]"
+                    }`}
+                    onClick={() => {
+                      document.getElementById("dxf-file-input")?.click();
+                    }}
+                  >
+                    <input 
+                      type="file" 
+                      id="dxf-file-input" 
+                      accept=".dxf" 
+                      className="hidden" 
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          const reader = new FileReader();
+                          reader.onload = (event) => {
+                            if (event.target?.result) {
+                              setDxfOutputFeed(event.target.result as string);
+                            }
+                          };
+                          reader.readAsText(file);
+                        }
+                      }}
+                    />
+                    <Upload className="w-8 h-8 text-yellow-500 mb-2 animate-bounce" />
+                    <span className="text-[11px] font-mono font-bold text-gray-200">
+                      Drag & Drop AutoCAD .DXF file here, or click to browse
+                    </span>
+                    <span className="text-[9px] font-mono text-gray-500 mt-1">
+                      Instantly parses circular columns (CIRCLE) and linear pathways (LINE)
+                    </span>
+                  </div>
+
+                  <textarea
+                    rows={4}
+                    value={dxfOutputFeed}
+                    onChange={(e) => setDxfOutputFeed(e.target.value)}
+                    placeholder="Alternatively, open your AutoCAD DXF export in a text editor (e.g., Notepad) and paste the entire code contents here."
+                    className="w-full bg-[#1e1e1e] border border-[#2d2d30] rounded p-2 text-[11px] font-mono placeholder:text-[#555] text-[#22c55e] outline-none leading-relaxed focus:border-yellow-500/50"
+                  />
+                </div>
+
+                <div className="flex gap-2 justify-end pt-1">
+                  <button 
+                    onClick={() => setDxfImportActive(false)}
+                    className="px-3 py-1.5 bg-[#27272a] hover:bg-[#3f3f46] text-white text-xs font-mono rounded transition-all cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button 
+                    onClick={() => handleAutoCADImport(dxfOutputFeed)}
+                    disabled={!dxfOutputFeed}
+                    className="px-4 py-1.5 bg-yellow-500 hover:bg-yellow-400 disabled:bg-[#333] disabled:text-[#888] text-black font-extrabold text-xs font-mono rounded transition-all flex items-center gap-1.5 shadow-lg shadow-yellow-950/20 cursor-pointer"
+                  >
+                    <span>⚡ Parse and Run GA Import</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="relative pointer-events-auto" style={{ width: canvasWidth, height: canvasHeight }}>
             <svg 
               width={canvasWidth} 
               height={canvasHeight} 
               className="absolute top-0 left-0 overflow-visible"
               style={{ userSelect: "none" }}
             >
+              {/* Grid Translation & Scaling Transform Block */}
+              <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
               {/* AutoCAD Grid Lines Layer */}
               {/* Horizontal Grids (1, 2, 3...) */}
               {yGrids.map((g, idx) => {
@@ -361,7 +932,50 @@ export default function CADCanvas({
               })}
 
               {/* Slabs Layer (Filled Semi-transparent grid regions) */}
-              {slabs.map((s) => {
+              {/* OTHERS / UNDERLAY LAYER (Faded backdrop coordinates from adjacent storeys) */}
+              {otherLevelColumns.map((col) => {
+                const gX = xGrids.find(g => g.id === col.gridXId);
+                const gY = yGrids.find(g => g.id === col.gridYId);
+                if (!gX || !gY) return null;
+                const cx = getX(gX.coord);
+                const cy = getY(gY.coord);
+                return (
+                  <rect
+                    key={`backdrop_col_${col.id}`}
+                    x={cx - 10}
+                    y={cy - 10}
+                    width={20}
+                    height={20}
+                    fill="none"
+                    stroke={cadBackground === "classic" ? "rgba(255, 255, 255, 0.15)" : "rgba(0, 0, 0, 0.08)"}
+                    strokeDasharray="2,2"
+                    strokeWidth="1.2"
+                    style={{ pointerEvents: "none" }}
+                  />
+                );
+              })}
+              {otherLevelBeams.map((b) => {
+                const startX = xGrids.find(g => g.id === b.startGridXId);
+                const startY = yGrids.find(g => g.id === b.startGridYId);
+                const endX = xGrids.find(g => g.id === b.endGridXId);
+                const endY = yGrids.find(g => g.id === b.endGridYId);
+                if (!startX || !startY || !endX || !endY) return null;
+                return (
+                  <line
+                    key={`backdrop_beam_${b.id}`}
+                    x1={getX(startX.coord)}
+                    y1={getY(startY.coord)}
+                    x2={getX(endX.coord)}
+                    y2={getY(endY.coord)}
+                    stroke={cadBackground === "classic" ? "rgba(255, 255, 255, 0.12)" : "rgba(0, 0, 0, 0.06)"}
+                    strokeDasharray="3,3"
+                    strokeWidth="1.5"
+                    style={{ pointerEvents: "none" }}
+                  />
+                );
+              })}
+
+              {activeLevelSlabs.map((s) => {
                 const gX1 = xGrids.find(g => g.id === s.gridX1Id);
                 const gX2 = xGrids.find(g => g.id === s.gridX2Id);
                 const gY1 = yGrids.find(g => g.id === s.gridY1Id);
@@ -442,7 +1056,7 @@ export default function CADCanvas({
               })}
 
               {/* Beams Layer */}
-               {beams.map((b) => {
+               {activeLevelBeams.map((b) => {
                 const startX = xGrids.find(g => g.id === b.startGridXId);
                 const startY = yGrids.find(g => g.id === b.startGridYId);
                 const endX = xGrids.find(g => g.id === b.endGridXId);
@@ -542,7 +1156,7 @@ export default function CADCanvas({
               })}
 
               {/* Columns Layer (Drawn over beams) */}
-              {columns.map((col) => {
+               {activeLevelColumns.map((col) => {
                 const gX = xGrids.find(g => g.id === col.gridXId);
                 const gY = yGrids.find(g => g.id === col.gridYId);
 
@@ -745,12 +1359,14 @@ export default function CADCanvas({
                   )}
                 </g>
               )}
+              </g>
             </svg>
           </div>
         </div>
       </div>
        {/* Real-time Structural Inspector Sidebar */}
-      <div className="lg:col-span-1 flex flex-col bg-[#252526] rounded-xl border border-[#2d2d2d] p-4 overflow-auto text-[#d4d4d4] shadow-md text-xs" style={{ minHeight: "650px" }}>
+      {!canvasMaximized && (
+        <div className="lg:col-span-1 flex flex-col bg-[#252526] rounded-xl border border-[#2d2d2d] p-4 overflow-auto text-[#d4d4d4] shadow-md text-xs" style={{ minHeight: "650px" }}>
         
         {/* Sidebar Tabs */}
         <div className="flex border-b border-[#3c3c3c] pb-2 mb-4 gap-1">
@@ -786,6 +1402,17 @@ export default function CADCanvas({
             title="Inspect currently selected element properties"
           >
             🔍 Inspector
+          </button>
+          <button
+            onClick={() => setSidebarTab("levels")}
+            className={`flex-1 py-1 px-1.5 text-center font-mono font-extrabold text-[9.5px] rounded transition-all uppercase cursor-pointer ${
+              sidebarTab === "levels"
+                ? "bg-[#007acc] text-white shadow-sm font-black"
+                : "bg-[#2d2d2d] text-[#aaaaaa] hover:bg-[#383838] hover:text-white"
+            }`}
+            title="Manage building story levels and structures layout"
+          >
+            🏢 Stories
           </button>
         </div>
 
@@ -959,9 +1586,28 @@ export default function CADCanvas({
         )}
 
         {/* 2. INTERACTIVES: PROJECT NAVIGATOR TAB */}
-        {sidebarTab === "navigator" && (
-          <div className="space-y-4 animate-fadeIn">
-            <div className="p-2.5 bg-[#1e1e1e] border border-[#3c3c3c] rounded-lg">
+        {sidebarTab === "navigator" && (() => {
+          const navColumns = navigatorShowCurrentFloorOnly ? activeLevelColumns : columns;
+          const navBeams = navigatorShowCurrentFloorOnly ? activeLevelBeams : beams;
+          const navSlabs = navigatorShowCurrentFloorOnly ? activeLevelSlabs : slabs;
+          return (
+            <div className="space-y-4 animate-fadeIn">
+              {/* Scope filter switch */}
+              <div className="p-2 bg-[#1b1b1b] rounded border border-[#2d2d2d] flex items-center justify-between">
+                <span className="text-[10px] font-mono text-[#aaaaaa]">Floor Scope:</span>
+                <button
+                  onClick={() => setNavigatorShowCurrentFloorOnly(!navigatorShowCurrentFloorOnly)}
+                  className={`px-2 py-0.5 text-[9px] font-mono font-bold rounded cursor-pointer transition-colors ${
+                    navigatorShowCurrentFloorOnly 
+                      ? "bg-blue-600 text-white" 
+                      : "bg-[#2d2d2d] text-[#aaaaaa] hover:text-white"
+                  }`}
+                >
+                  {navigatorShowCurrentFloorOnly ? "📍 ACTIVE FLOOR ONLY" : "🌍 SHOW ALL FLOORS"}
+                </button>
+              </div>
+
+              <div className="p-2.5 bg-[#1e1e1e] border border-[#3c3c3c] rounded-lg">
               <div className="flex justify-between items-center mb-2">
                 <span className="font-mono text-[9px] text-[#aaaaaa] font-bold uppercase">MULTIPLE SELECTION ({Object.keys(checkedIds).filter(k => checkedIds[k]).length} checked)</span>
                 {Object.keys(checkedIds).filter(k => checkedIds[k]).length > 0 && (
@@ -996,23 +1642,23 @@ export default function CADCanvas({
               {/* Columns container */}
               <div>
                 <div className="flex justify-between items-center border-b border-[#3c3c3c] pb-1 mb-1 bg-[#1e1e1e] px-1.5 py-1 rounded">
-                  <span className="font-bold text-[10px] font-mono text-emerald-400">Pillar Columns ({columns.length})</span>
+                  <span className="font-bold text-[10px] font-mono text-emerald-400">Pillar Columns ({navColumns.length})</span>
                   <button
                     onClick={() => {
                       const newChecks = { ...checkedIds };
-                      columns.forEach(c => { newChecks[`column:${c.id}`] = true; });
+                      navColumns.forEach(c => { newChecks[`column:${c.id}`] = true; });
                       setCheckedIds(newChecks);
                     }}
-                    className="text-[8px] font-mono text-blue-400 hover:text-blue-300 bg-[#2d2d2d] px-1.5 py-0.5 rounded"
+                    className="text-[8px] font-mono text-blue-400 hover:text-blue-300 bg-[#2d2d2d] px-1.5 py-0.5 rounded cursor-pointer"
                   >
                     Check All
                   </button>
                 </div>
-                {columns.length === 0 ? (
-                  <p className="text-[10px] text-[#666666] italic px-2 py-1">No columns placed.</p>
+                {navColumns.length === 0 ? (
+                  <p className="text-[10px] text-[#666666] italic px-2 py-1">No columns in this scope.</p>
                 ) : (
                   <div className="max-h-36 overflow-y-auto space-y-1">
-                    {columns.map(c => {
+                    {navColumns.map(c => {
                       const labelX = xGrids.find(g => g.id === c.gridXId)?.label || "";
                       const labelY = yGrids.find(g => g.id === c.gridYId)?.label || "";
                       const keyName = `column:${c.id}`;
@@ -1053,23 +1699,23 @@ export default function CADCanvas({
               {/* Beams container */}
               <div>
                 <div className="flex justify-between items-center border-b border-[#3c3c3c] pb-1 mb-1 bg-[#1e1e1e] px-1.5 py-1 rounded">
-                  <span className="font-bold text-[10px] font-mono text-amber-400">Support Beams ({beams.length})</span>
+                  <span className="font-bold text-[10px] font-mono text-amber-400">Support Beams ({navBeams.length})</span>
                   <button
                     onClick={() => {
                       const newChecks = { ...checkedIds };
-                      beams.forEach(b => { newChecks[`beam:${b.id}`] = true; });
+                      navBeams.forEach(b => { newChecks[`beam:${b.id}`] = true; });
                       setCheckedIds(newChecks);
                     }}
-                    className="text-[8px] font-mono text-blue-400 hover:text-blue-300 bg-[#2d2d2d] px-1.5 py-0.5 rounded"
+                    className="text-[8px] font-mono text-blue-400 hover:text-blue-300 bg-[#2d2d2d] px-1.5 py-0.5 rounded cursor-pointer"
                   >
                     Check All
                   </button>
                 </div>
-                {beams.length === 0 ? (
-                  <p className="text-[10px] text-[#666666] italic px-2 py-1">No beams placed.</p>
+                {navBeams.length === 0 ? (
+                  <p className="text-[10px] text-[#666666] italic px-2 py-1">No beams in this scope.</p>
                 ) : (
                   <div className="max-h-36 overflow-y-auto space-y-1">
-                    {beams.map(b => {
+                    {navBeams.map(b => {
                       const keyName = `beam:${b.id}`;
                       const isSelected = selectedElement?.type === "beam" && selectedElement.id === b.id;
                       return (
@@ -1107,23 +1753,23 @@ export default function CADCanvas({
               {/* Slabs container */}
               <div>
                 <div className="flex justify-between items-center border-b border-[#3c3c3c] pb-1 mb-1 bg-[#1e1e1e] px-1.5 py-1 rounded">
-                  <span className="font-bold text-[10px] font-mono text-violet-400">Slab Panels ({slabs.length})</span>
+                  <span className="font-bold text-[10px] font-mono text-violet-400">Slab Panels ({navSlabs.length})</span>
                   <button
                     onClick={() => {
                       const newChecks = { ...checkedIds };
-                      slabs.forEach(s => { newChecks[`slab:${s.id}`] = true; });
+                      navSlabs.forEach(s => { newChecks[`slab:${s.id}`] = true; });
                       setCheckedIds(newChecks);
                     }}
-                    className="text-[8px] font-mono text-blue-400 hover:text-blue-300 bg-[#2d2d2d] px-1.5 py-0.5 rounded"
+                    className="text-[8px] font-mono text-blue-400 hover:text-blue-300 bg-[#2d2d2d] px-1.5 py-0.5 rounded cursor-pointer"
                   >
                     Check All
                   </button>
                 </div>
-                {slabs.length === 0 ? (
-                  <p className="text-[10px] text-[#666666] italic px-2 py-1">No slabs placed.</p>
+                {navSlabs.length === 0 ? (
+                  <p className="text-[10px] text-[#666666] italic px-2 py-1">No slabs in this scope.</p>
                 ) : (
                   <div className="max-h-36 overflow-y-auto space-y-1">
-                    {slabs.map(s => {
+                    {navSlabs.map(s => {
                       const labelX1 = xGrids.find(g => g.id === s.gridX1Id)?.label || "";
                       const labelY1 = yGrids.find(g => g.id === s.gridY1Id)?.label || "";
                       const keyName = `slab:${s.id}`;
@@ -1162,7 +1808,8 @@ export default function CADCanvas({
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* 3. INTERACTIVES: COMPONENT PROPERTIES INSPECTOR TAB */}
         {sidebarTab === "inspector" && (
@@ -1606,7 +2253,128 @@ export default function CADCanvas({
             )}
           </div>
         )}
+
+        {/* 4. INTERACTIVES: STORIES & MULTI-STORY MANAGER TAB */}
+        {sidebarTab === "levels" && (
+          <div className="space-y-4 animate-fadeIn">
+            {/* Quick overview of levels */}
+            <div className="p-3 bg-[#1e1e1e] border border-[#3c3c3c] rounded-lg space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10px] text-white font-extrabold uppercase block tracking-wider">🏢 BUILDING STORIES LEVELS</span>
+              </div>
+              
+              <div className="space-y-2">
+                {levels.map((lvl) => {
+                  const isActive = lvl.id === activeLevelId;
+                  const floorColsCount = columns.filter(c => c.levelId === lvl.id).length;
+                  const floorBeamsCount = beams.filter(b => b.levelId === lvl.id).length;
+                  const floorSlabsCount = slabs.filter(s => s.levelId === lvl.id).length;
+
+                  return (
+                    <div 
+                      key={lvl.id}
+                      onClick={() => setActiveLevelId(lvl.id)}
+                      className={`p-2.5 rounded-lg border transition-all cursor-pointer flex flex-col gap-1 ${
+                        isActive
+                          ? "bg-[#0c243c] border-[#007acc] text-white"
+                          : "bg-[#18181b] border-[#2e2e2e] hover:border-[#444] text-[#88888b]"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className={`font-bold font-mono text-[11px] ${isActive ? 'text-blue-400' : 'text-[#eaeae8]'}`}>
+                          {lvl.name} {isActive && "📍"}
+                        </span>
+                        <span className="text-[9px] font-mono bg-[#27272a] text-[#aaaaaa] px-1.5 py-0.5 rounded">
+                          Elev: {lvl.elevation.toFixed(1)}m
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] font-mono text-[#aaaaaa]/70">
+                        <div>Story Height: <strong>{lvl.height}m</strong></div>
+                        <div className="flex gap-2">
+                          <span title="Support pillars">Pillars: <strong>{floorColsCount}</strong></span>
+                          <span title="Concrete beams">Beams: <strong>{floorBeamsCount}</strong></span>
+                          <span title="Subfloor panels">Slabs: <strong>{floorSlabsCount}</strong></span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Layout duplicator sync wizard */}
+            <div className="p-3 bg-[#1e1e1e] border border-[#3c3c3c] rounded-lg space-y-2.5">
+              <span className="font-mono text-[10px] text-white font-extrabold uppercase block tracking-wider">🔄 COPY / SYNC GA LAYOUT BETWEEN FLOORS</span>
+              <p className="text-[9.5px] text-[#88888b] leading-tight font-mono">
+                Speed up design of symmetrical multi-story frames! Overestimate or duplicate column/beam frameworks from one floor to another instantly.
+              </p>
+
+              <div className="space-y-3 pt-1">
+                <div>
+                  <label className="block text-[8px] uppercase font-mono font-bold text-[#888888] mb-0.5">1. COPY SOURCE FLOOR</label>
+                  <select
+                    id="copy_source_lvl"
+                    className="w-full bg-[#1b1b1b] border border-[#3c3c3c] rounded p-1.5 text-xs text-white outline-none font-mono cursor-pointer"
+                  >
+                    {levels.map(l => (
+                      <option key={`src_${l.id}`} value={l.id}>{l.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[8px] uppercase font-mono font-bold text-[#888888] mb-0.5">2. DESTINATION TARGET FLOOR</label>
+                  <select
+                    id="copy_dest_lvl"
+                    className="w-full bg-[#1b1b1b] border border-[#3c3c3c] rounded p-1.5 text-xs text-white outline-none font-mono cursor-pointer"
+                  >
+                    {levels.map(l => (
+                      <option key={`dest_${l.id}`} value={l.id}>{l.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  onClick={() => {
+                    const srcSelect = document.getElementById("copy_source_lvl") as HTMLSelectElement | null;
+                    const destSelect = document.getElementById("copy_dest_lvl") as HTMLSelectElement | null;
+                    if (srcSelect && destSelect) {
+                      const srcVal = srcSelect.value;
+                      const destVal = destSelect.value;
+                      if (srcVal === destVal) {
+                        alert("Error: Source floor and destination target floor must be different.");
+                        return;
+                      }
+                      if (confirm(`Are you sure you want to clone structural elements from ${levels.find(l => l.id === srcVal)?.name} to ${levels.find(l => l.id === destVal)?.name}? This will replace existing elements on the destination floor.`)) {
+                        onCopyLevelElements(srcVal, destVal);
+                      }
+                    }
+                  }}
+                  className="w-full py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-mono font-black rounded uppercase tracking-wider shadow-md active:scale-[98.5%] transition-all cursor-pointer flex justify-center items-center gap-1.5 animate-pulse"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Execute Frame Clone</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Quick AutoCAD GA Importer helper */}
+            <div className="p-3 bg-[#1e1e1e] border border-dashed border-[#555]/30 rounded-lg space-y-1.5">
+              <span className="font-mono text-[9px] text-[#ffb800]/90 font-bold uppercase block">CAD GA Auto Import Assistant</span>
+              <p className="text-[9.5px] text-[#88888b] leading-tight font-mono">
+                Have an existing General Arrangement (GA) drawn in AutoCAD or ProtaStructure? Export it to standard text-based DXF and load it using the main toolbar.
+              </p>
+              <button
+                onClick={() => setDxfImportActive(true)}
+                className="w-full py-1.5 bg-[#2d2d2d] hover:bg-[#383838] border border-[#3c3c3c] text-white text-[10px] font-mono rounded cursor-pointer transition-colors"
+              >
+                📂 Open DXF Import Wizard
+              </button>
+            </div>
+          </div>
+        )}
       </div>
+      )}
     </div>
   );
 }
