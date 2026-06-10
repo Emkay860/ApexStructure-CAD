@@ -3,508 +3,1597 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from "react";
-import { Project, Beam, Column, ColumnShape } from "../types";
-import { designBeam, designColumn } from "../utils/engineering";
-import { Copy, FileText, Layout, Printer } from "lucide-react";
+import React, { useState, useEffect } from "react";
+import { Project, Beam, Column, Slab, ColumnShape, BuildingType, Level } from "../types";
+import { designBeam, designColumn, designSlab } from "../utils/engineering";
+import { 
+  Printer, 
+  Layers, 
+  FileText, 
+  Layout, 
+  Activity, 
+  AlertCircle, 
+  CheckCircle,
+  RefreshCw,
+  ChevronLeft,
+  ChevronRight,
+  Database,
+  Grid,
+  Info
+} from "lucide-react";
+
+interface GroupedBeams {
+  key: string;
+  beams: Beam[];
+  namesList: string;
+  width: number;
+  depth: number;
+  spanLength: number;
+  isContinuous: boolean;
+  provSteelAreaMidSpan: string;
+  provSteelAreaSupport: string;
+  linkDetails: string;
+  wallLoad: number;
+  maxBendingMoment: number;
+  reqSteelAreaMain: number;
+  maxShearForce: number;
+  rebarWeightKg: number;
+}
+
+interface GroupedColumns {
+  key: string;
+  columns: Column[];
+  namesList: string;
+  width: number;
+  depth: number;
+  barCount: number;
+  barSize: number;
+  linkSize: number;
+  linkSpacing: number;
+  baseTypeLabel: string;
+  baseSize: number;
+  baseRebar: string;
+  ultimateAxialLoad: number;
+}
+
+const checkBeamContinuity = (beam: Beam, levelBeams: Beam[]): boolean => {
+  const isHorizontal = beam.startGridYId === beam.endGridYId;
+  if (isHorizontal) {
+    return levelBeams.some(b2 => 
+      b2.id !== beam.id && 
+      b2.startGridYId === b2.endGridYId && 
+      b2.startGridYId === beam.startGridYId && 
+      (b2.endGridXId === beam.startGridXId || b2.startGridXId === beam.endGridXId)
+    );
+  } else {
+    return levelBeams.some(b2 => 
+      b2.id !== beam.id && 
+      b2.startGridXId === b2.endGridXId && 
+      b2.startGridXId === beam.startGridXId && 
+      (b2.endGridYId === beam.startGridYId || b2.startGridYId === beam.endGridYId)
+    );
+  }
+};
+
+const groupLevelBeams = (levelBeams: Beam[], allBeams: Beam[], beamsCache: Record<string, any>): GroupedBeams[] => {
+  const groupsMap = new Map<string, GroupedBeams>();
+
+  levelBeams.forEach(b => {
+    const result = beamsCache[b.id] || {};
+    const width = b.width;
+    const depth = b.depth;
+    const spanLength = Math.round(b.spanLength * 10) / 10;
+    const provMid = result.provSteelAreaMidSpan || "3Y16";
+    const provSupp = result.provSteelAreaSupport || "2Y16 + 2Y12";
+    const links = result.linkDetails || "Y10 @ 200 mm c/c";
+    
+    const continuous = checkBeamContinuity(b, allBeams);
+    const key = `${width}_${depth}_${spanLength}_${provMid}_${provSupp}_${links}_${continuous}`;
+
+    if (groupsMap.has(key)) {
+      const g = groupsMap.get(key)!;
+      g.beams.push(b);
+      if (!g.beams.some(bExisting => bExisting.name === b.name)) {
+        g.namesList += `, ${b.name}`;
+      }
+    } else {
+      groupsMap.set(key, {
+        key,
+        beams: [b],
+        namesList: b.name,
+        width,
+        depth,
+        spanLength: b.spanLength,
+        isContinuous: continuous,
+        provSteelAreaMidSpan: provMid,
+        provSteelAreaSupport: provSupp,
+        linkDetails: links,
+        wallLoad: result.wallLoad || 0,
+        maxBendingMoment: result.maxBendingMoment || 0,
+        reqSteelAreaMain: result.reqSteelAreaMain || 0,
+        maxShearForce: result.maxShearForce || 0,
+        rebarWeightKg: result.rebarWeightKg || 0,
+      });
+    }
+  });
+
+  return Array.from(groupsMap.values());
+};
+
+const groupLevelColumns = (levelColumns: Column[], columnsCache: Record<string, any>): GroupedColumns[] => {
+  const groupsMap = new Map<string, GroupedColumns>();
+
+  levelColumns.forEach(c => {
+    const result = columnsCache[c.id] || {};
+    const width = c.width;
+    const depth = c.depth;
+    const barCount = result.mainBarCount || 4;
+    const barSize = result.mainBarSize || 16;
+    const linkSize = result.linkSize || 8;
+    const linkSpacing = result.linkSpacing || 200;
+    const isHeavy = c.width >= 300 || c.depth >= 300;
+
+    const key = `${width}_${depth}_${barCount}_${barSize}_${linkSize}_${linkSpacing}`;
+    const columnName = c.name || `CT1`;
+
+    if (groupsMap.has(key)) {
+      const g = groupsMap.get(key)!;
+      g.columns.push(c);
+      if (!g.columns.some(col => col.name === c.name)) {
+        g.namesList += `, ${columnName}`;
+      }
+    } else {
+      groupsMap.set(key, {
+        key,
+        columns: [c],
+        namesList: columnName,
+        width,
+        depth,
+        barCount,
+        barSize,
+        linkSize,
+        linkSpacing,
+        baseTypeLabel: isHeavy ? "F-B" : "F-A",
+        baseSize: isHeavy ? 32 : 24,
+        baseRebar: isHeavy ? "Y16 @ 150 B/W" : "Y12 @ 150 B/W",
+        ultimateAxialLoad: result.ultimateAxialLoad || 150.0,
+      });
+    }
+  });
+
+  return Array.from(groupsMap.values());
+};
+
+function BeamGroupDrawing({ group, isCad, structuralLineColor, spacerLineColor }: {
+  group: GroupedBeams;
+  isCad: boolean;
+  structuralLineColor: string;
+  spacerLineColor: string;
+  key?: string;
+}) {
+  const isContinuous = group.isContinuous;
+  const rebarMainColor = "#ef4444";
+  const linkColor = "#eab308";
+
+  return (
+    <div className={`border ${isCad ? "border-zinc-800 bg-zinc-950/25" : "border-slate-200 bg-slate-50/50"} rounded-lg p-1.5 flex flex-col justify-between my-1`}>
+      <div className="flex justify-between items-center border-b border-dashed border-zinc-700/30 pb-1 mb-1 font-mono text-[8px] leading-none shrink-0">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="px-1 py-0.5 bg-amber-500/10 text-amber-500 border border-amber-500/20 rounded font-bold uppercase select-all">
+            BEAMS {group.namesList}
+          </span>
+          <span className={isCad ? "text-zinc-400" : "text-zinc-650 font-medium"}>
+            ({group.width}x{group.depth}mm • Span: {group.spanLength.toFixed(1)}m • {isContinuous ? "Continuous Span" : "Single Span"})
+          </span>
+        </div>
+        <div className={isCad ? "text-emerald-400 font-bold" : "text-emerald-700 font-extrabold"}>
+          Provided: Mid={group.provSteelAreaMidSpan} / Sp={group.linkDetails}
+        </div>
+      </div>
+
+      <div className="flex-1 flex justify-center bg-black/10 rounded overflow-hidden py-1">
+        {isContinuous ? (
+          <svg width="710" height="90" viewBox="0 0 740 100" className="overflow-visible font-mono">
+            <rect x="50" y="25" width="640" height="36" fill="none" stroke={structuralLineColor} strokeWidth="2" />
+            <rect x="35" y="15" width="15" height="65" fill="#a1a1aa" opacity="0.3" />
+            <rect x="360" y="15" width="20" height="65" fill="#a1a1aa" opacity="0.3" />
+            <rect x="690" y="15" width="15" height="65" fill="#a1a1aa" opacity="0.3" />
+            <text x="42" y="75" fill="#a1a1aa" fontSize="6" textAnchor="middle">COL 1</text>
+            <text x="370" y="75" fill="#a1a1aa" fontSize="6" textAnchor="middle">COL 2</text>
+            <text x="697" y="75" fill="#a1a1aa" fontSize="6" textAnchor="middle">COL 3</text>
+
+            <line x1="25" y1="30" x2="715" y2="30" stroke={rebarMainColor} strokeWidth="1.6" />
+            <line x1="25" y1="30" x2="25" y2="42" stroke={rebarMainColor} strokeWidth="1.6" />
+            <line x1="715" y1="30" x2="715" y2="42" stroke={rebarMainColor} strokeWidth="1.6" />
+            <text x="200" y="22" fill={rebarMainColor} fontSize="7.5" fontWeight="bold">2Y12 (TOP CONTINUOUS HANGERS)</text>
+
+            <line x1="50" y1="56" x2="690" y2="56" stroke={rebarMainColor} strokeWidth="2.5" />
+            <line x1="50" y1="56" x2="50" y2="44" stroke={rebarMainColor} strokeWidth="2.5" />
+            <line x1="690" y1="56" x2="690" y2="44" stroke={rebarMainColor} strokeWidth="2.5" />
+            <text x="370" y="65" fill={rebarMainColor} fontSize="7.5" fontWeight="black" textAnchor="middle">
+              {group.provSteelAreaMidSpan} TENSION REBARS (BOTTOM)
+            </text>
+
+            {Array.from({ length: 8 }).map((_, i) => {
+              const dx = 55 + i * 14;
+              return <line key={`cbd-l-${i}`} x1={dx} y1="30" x2={dx} y2="56" stroke={linkColor} strokeWidth="0.8" />;
+            })}
+            {Array.from({ length: 12 }).map((_, i) => {
+              const dx = 170 + i * 28;
+              return <line key={`cbd-m-${i}`} x1={dx} y1="30" x2={dx} y2="56" stroke={linkColor} strokeWidth="0.6" opacity="0.6" />;
+            })}
+            {Array.from({ length: 8 }).map((_, i) => {
+              const dx = 580 + i * 14;
+              return <line key={`cbd-r-${i}`} x1={dx} y1="30" x2={dx} y2="56" stroke={linkColor} strokeWidth="0.8" />;
+            })}
+
+            <text x="120" y="86" fill={linkColor} fontSize="6" textAnchor="middle" fontWeight="bold">Y10 @ 100 CRS (DENSE)</text>
+            <text x="370" y="86" fill={linkColor} fontSize="6" textAnchor="middle" fontWeight="bold">Y10 @ 200 CRS (SPARSE)</text>
+            <text x="630" y="86" fill={linkColor} fontSize="6" textAnchor="middle" fontWeight="bold">Y10 @ 100 CRS (DENSE)</text>
+          </svg>
+        ) : (
+          <svg width="710" height="90" viewBox="0 0 740 100" className="overflow-visible font-mono">
+            <rect x="120" y="25" width="500" height="36" fill="none" stroke={structuralLineColor} strokeWidth="2" />
+            <rect x="105" y="15" width="15" height="65" fill="#a1a1aa" opacity="0.3" />
+            <rect x="620" y="15" width="15" height="65" fill="#a1a1aa" opacity="0.3" />
+            <text x="112" y="75" fill="#a1a1aa" fontSize="6" textAnchor="middle">COL 1</text>
+            <text x="627" y="75" fill="#a1a1aa" fontSize="6" textAnchor="middle">COL 2</text>
+
+            <line x1="95" y1="30" x2="645" y2="30" stroke={rebarMainColor} strokeWidth="1.6" />
+            <line x1="95" y1="30" x2="95" y2="42" stroke={rebarMainColor} strokeWidth="1.6" />
+            <line x1="645" y1="30" x2="645" y2="42" stroke={rebarMainColor} strokeWidth="1.6" />
+            <text x="370" y="22" fill={rebarMainColor} fontSize="7.5" fontWeight="bold" textAnchor="middle">2Y12 (TOP HANGER REBARS WITH HOOKS)</text>
+
+            <line x1="120" y1="56" x2="620" y2="56" stroke={rebarMainColor} strokeWidth="2.5" />
+            <line x1="120" y1="56" x2="120" y2="44" stroke={rebarMainColor} strokeWidth="2.5" />
+            <line x1="620" y1="56" x2="620" y2="44" stroke={rebarMainColor} strokeWidth="2.5" />
+            <text x="370" y="65" fill={rebarMainColor} fontSize="7.5" fontWeight="black" textAnchor="middle">
+              {group.provSteelAreaMidSpan} TENSION REBARS (BOTTOM HOOKED)
+            </text>
+
+            {Array.from({ length: 8 }).map((_, i) => {
+              const dx = 125 + i * 14;
+              return <line key={`sbd-l-${i}`} x1={dx} y1="30" x2={dx} y2="56" stroke={linkColor} strokeWidth="0.8" />;
+            })}
+            {Array.from({ length: 12 }).map((_, i) => {
+              const dx = 237 + i * 24;
+              return <line key={`sbd-m-${i}`} x1={dx} y1="30" x2={dx} y2="56" stroke={linkColor} strokeWidth="0.6" opacity="0.6" />;
+            })}
+            {Array.from({ length: 8 }).map((_, i) => {
+              const dx = 512 + i * 14;
+              return <line key={`sbd-r-${i}`} x1={dx} y1="30" x2={dx} y2="56" stroke={linkColor} strokeWidth="0.8" />;
+            })}
+
+            <text x="175" y="86" fill={linkColor} fontSize="6" textAnchor="middle" fontWeight="bold">Y10-100 (DENSE)</text>
+            <text x="370" y="86" fill={linkColor} fontSize="6" textAnchor="middle" fontWeight="bold">Y10 @ 200 c/c LINKS (SPARSE ZONE)</text>
+            <text x="565" y="86" fill={linkColor} fontSize="6" textAnchor="middle" fontWeight="bold">Y10-100 (DENSE)</text>
+          </svg>
+        )}
+      </div>
+
+      <div className="grid grid-cols-5 gap-1 mt-1 font-mono text-[7px] text-zinc-400 select-text leading-tight shrink-0 pt-0.5 border-t border-zinc-700/10">
+        <div>Wall load: <strong className={isCad ? "text-slate-200" : "text-zinc-800"}>{group.wallLoad.toFixed(1)} kN/m</strong></div>
+        <div>M_max: <strong className={isCad ? "text-slate-200" : "text-zinc-800"}>{group.maxBendingMoment.toFixed(1)} kNm</strong></div>
+        <div>Steel req: <strong className={isCad ? "text-slate-200" : "text-zinc-800"}>{group.reqSteelAreaMain.toFixed(0)} mm²</strong></div>
+        <div>Shear V_u: <strong className={isCad ? "text-slate-200" : "text-zinc-800"}>{group.maxShearForce.toFixed(1)} kN</strong></div>
+        <div className="text-right">Weight: <strong className="text-amber-500">{group.rebarWeightKg.toFixed(1)} kg</strong></div>
+      </div>
+    </div>
+  );
+}
+
+function ColumnGroupDrawing({ colGroup, isCad, structuralLineColor }: {
+  colGroup: GroupedColumns;
+  isCad: boolean;
+  structuralLineColor: string;
+  key?: string;
+}) {
+  const b = colGroup.width;
+  const h = colGroup.depth;
+  const barCount = colGroup.barCount;
+  const barSize = colGroup.barSize;
+  const linkSize = colGroup.linkSize;
+  const linkSpacing = colGroup.linkSpacing;
+
+  const maxDim = Math.max(b, h, 225);
+  const scale = 55 / maxDim;
+  const drawW = b * scale;
+  const drawH = h * scale;
+  
+  const x0 = 50 - drawW/2;
+  const y0 = 36 - drawH/2;
+
+  const rebarMainColor = "#ef4444";
+  const linkColor = "#eab308";
+
+  return (
+    <div className={`border ${isCad ? "border-zinc-800 bg-zinc-950/20" : "border-slate-200 bg-slate-50"} rounded-lg p-1.5 flex flex-col justify-between font-mono text-[7px] leading-tight text-left`}>
+      <div className="border-b border-dashed border-zinc-700/25 pb-1 mb-1">
+        <span className="px-1 py-0.5 bg-red-500/10 text-red-500 border border-red-500/20 rounded font-bold uppercase select-all block text-center truncate">
+          COLUMNS {colGroup.namesList}
+        </span>
+      </div>
+
+      <div className="flex justify-center p-0.5 relative py-1.5">
+        <svg width="100" height="74" viewBox="0 0 100 74" className="overflow-visible font-mono">
+          <rect x={x0} y={y0} width={drawW} height={drawH} fill="none" stroke={structuralLineColor} strokeWidth="1.6" />
+          <rect x={x0 + 4} y={y0 + 4} width={drawW - 8} height={drawH - 8} fill="none" stroke={linkColor} strokeWidth="0.8" />
+          
+          <circle cx={x0 + 5} cy={y0 + 5} r="3" fill={rebarMainColor} />
+          <circle cx={x0 + drawW - 5} cy={y0 + 5} r="3" fill={rebarMainColor} />
+          <circle cx={x0 + 5} cy={y0 + drawH - 5} r="3" fill={rebarMainColor} />
+          <circle cx={x0 + drawW - 5} cy={y0 + drawH - 5} r="3" fill={rebarMainColor} />
+
+          {barCount >= 6 && (
+            <>
+              <circle cx={x0 + drawW/2} cy={y0 + 5} r="3" fill={rebarMainColor} />
+              <circle cx={x0 + drawW/2} cy={y0 + drawH - 5} r="3" fill={rebarMainColor} />
+            </>
+          )}
+
+          {barCount >= 8 && (
+            <>
+              <circle cx={x0 + 5} cy={y0 + drawH/2} r="3" fill={rebarMainColor} />
+              <circle cx={x0 + drawW - 5} cy={y0 + drawH/2} r="3" fill={rebarMainColor} />
+            </>
+          )}
+
+          <text x="50" y="72" fill={isCad ? "#94a3b8" : "#475569"} fontSize="6.5" textAnchor="middle" fontWeight="bold">
+            {b}x{h} mm
+          </text>
+        </svg>
+      </div>
+
+      <div className="space-y-1 mt-1 border-t border-zinc-700/10 pt-1.5 text-[6.5px] text-zinc-400 select-text leading-none shrink-0">
+        <div className="flex justify-between">
+          <span>Main rebars:</span>
+          <strong className={isCad ? "text-emerald-400" : "text-emerald-700 font-bold"}>{barCount}Y{barSize}</strong>
+        </div>
+        <div className="flex justify-between">
+          <span>Ties / Links:</span>
+          <strong className={isCad ? "text-amber-400" : "text-amber-700 font-bold"}>Y{linkSize} @ {linkSpacing}</strong>
+        </div>
+        <div className="flex justify-between">
+          <span>Footing pad:</span>
+          <strong className={isCad ? "text-sky-400" : "text-sky-700 font-bold"}>{colGroup.baseTypeLabel} ({b >= 300 ? "1.5m" : "1.2m"})</strong>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 interface DetailingViewerProps {
   project: Project;
 }
 
+interface CompiledData {
+  hash: string;
+  compiledAt: string;
+  beams: Record<string, any>;
+  columns: Record<string, any>;
+  slabs: Record<string, any>;
+  rebarTons: number;
+  cementBags: number;
+}
+
 export default function DetailingViewer({ project }: DetailingViewerProps) {
-  const [activeTab, setActiveTab] = useState<"beam" | "column" | "notes">("beam");
-  const [selectedBeamId, setSelectedBeamId] = useState<string>(project.beams[0]?.id || "");
-  const [selectedColumnId, setSelectedColumnId] = useState<string>(project.columns[0]?.id || "");
-  const [cadBackground, setCadBackground] = useState<"cad" | "paper">("cad");
+  const [activeSheetIndex, setActiveSheetIndex] = useState<number>(1);
+  const [cadBackground, setCadBackground] = useState<"cad" | "paper">("paper");
+  
+  // Compilation and cache states
+  const [compiledData, setCompiledData] = useState<CompiledData | null>(null);
+  const [compilerLoading, setCompilerLoading] = useState<boolean>(false);
 
-  const currentBeam = project.beams.find(b => b.id === selectedBeamId) || project.beams[0];
-  const currentColumn = project.columns.find(c => c.id === selectedColumnId) || project.columns[0];
+  // Compute a strict fingerprint of the current project design configuration to detect changes
+  const getProjectFingerprint = () => {
+    const colFinger = project.columns.map(c => `${c.id}-${c.width}-${c.depth}-${c.gridXId}-${c.gridYId}`).join(";");
+    const beamFinger = project.beams.map(b => `${b.id}-${b.width}-${b.depth}-${b.spanLength}`).join(";");
+    const slabFinger = project.slabs.map(s => `${s.id}-${s.thickness}`).join(";");
+    const levelFinger = (project.levels || []).map(l => `${l.id}-${l.elevation}`).join(";");
+    const matFinger = `${project.materials.fcu}-${project.materials.fy}-${project.materials.fyv}`;
+    return `${project.columns.length}_${project.beams.length}_${project.slabs.length}_[${colFinger}]_[${beamFinger}]_[${slabFinger}]_[${levelFinger}]_${matFinger}`;
+  };
 
-  // Run designs for detailing parameters
-  const beamResult = currentBeam 
-    ? designBeam(currentBeam, project.slabs, project.gridLines, project.materials) 
-    : null;
+  const currentFingerprint = getProjectFingerprint();
+  const isOutOfSync = !compiledData || compiledData.hash !== currentFingerprint;
+
+  // Run initial compilation once on mount or when no cache exists
+  useEffect(() => {
+    if (!compiledData) {
+      runStructuralCompiler(true);
+    }
+  }, []);
+
+  const runStructuralCompiler = (silent = false) => {
+    setCompilerLoading(true);
     
-  const colResult = currentColumn 
-    ? designColumn(currentColumn, project.beams, project.slabs, project.gridLines, project.materials) 
-    : null;
+    // Simulate a brief natural calculation throttle
+    setTimeout(() => {
+      const beamsCache: Record<string, any> = {};
+      const columnsCache: Record<string, any> = {};
+      const slabsCache: Record<string, any> = {};
+      let totalSteelWeight = 0;
+      let totalConcreteVolume = 0;
 
-  // Print function
+      // 1. Compile Beams Design
+      project.beams.forEach(bm => {
+        const result = designBeam(bm, project.slabs, project.gridLines, project.materials);
+        beamsCache[bm.id] = result;
+        if (result) {
+          totalSteelWeight += result.rebarWeightKg || 0;
+          totalConcreteVolume += result.concreteVolume || 0;
+        }
+      });
+
+      // 2. Compile Columns Design
+      project.columns.forEach(col => {
+        const result = designColumn(col, project.beams, project.slabs, project.gridLines, project.materials, project.columns, project.levels);
+        columnsCache[col.id] = result;
+        if (result) {
+          totalSteelWeight += result.rebarWeightKg || 0;
+          totalConcreteVolume += result.concreteVolume || 0;
+        }
+      });
+
+      // 3. Compile Slabs Design
+      project.slabs.forEach(sl => {
+        const result = designSlab(sl, project.gridLines, project.materials);
+        slabsCache[sl.id] = result;
+        if (result) {
+          totalSteelWeight += result.rebarWeightKg || 0;
+          totalConcreteVolume += result.concreteVolume || 0;
+        }
+      });
+
+      // Approximate cement bags based on concrete volume
+      const concreteBags = Math.ceil(totalConcreteVolume * 6.8);
+
+      setCompiledData({
+        hash: currentFingerprint,
+        compiledAt: new Date().toLocaleTimeString(),
+        beams: beamsCache,
+        columns: columnsCache,
+        slabs: slabsCache,
+        rebarTons: totalSteelWeight / 1000,
+        cementBags: concreteBags
+      });
+
+      setCompilerLoading(false);
+    }, 400);
+  };
+
+  // Helper getters to retrieve cached models
+  const getCachedBeamResult = (beamId: string) => {
+    return compiledData?.beams[beamId] || null;
+  };
+
+  const getCachedColumnResult = (colId: string) => {
+    return compiledData?.columns[colId] || null;
+  };
+
+  const getCachedSlabResult = (slabId: string) => {
+    return compiledData?.slabs[slabId] || null;
+  };
+
+  // Level detection helpers
+  const levels = project.levels && project.levels.length > 0 ? project.levels : [
+    { id: "lvl_ground", name: "Ground Floor", elevation: 0.0, height: 3.0 },
+    { id: "lvl_first", name: "First Floor", elevation: 3.0, height: 3.0 },
+    { id: "lvl_roof", name: "Roof Level", elevation: 6.0, height: 3.0 }
+  ];
+
+  const fdnLevel = levels.find(l => l.id === "lvl_ground" || l.name.toLowerCase().includes("ground") || l.name.toLowerCase().includes("foundation")) || levels[0];
+  const roofLevel = levels.find(l => l.id === "lvl_roof" || l.name.toLowerCase().includes("roof")) || levels[levels.length - 1];
+  const upperLevels = levels.filter(l => l.id !== fdnLevel?.id && l.id !== roofLevel?.id);
+
+  const getColLevelId = (col: Column) => col.levelId || fdnLevel.id;
+  const getBeamLevelId = (beam: Beam) => beam.levelId || fdnLevel.id;
+  const getSlabLevelId = (slab: Slab) => slab.levelId || fdnLevel.id;
+
+  // Build the dynamic sheets portfolio strictly according to user-requested sections/pages
+  const generateDrawingSheetsObj = () => {
+    const list: any[] = [
+      { key: "cover", category: "COVER", title: "COVER PAGE - STRUCTURAL WORKING PLANS" },
+      { key: "notes", category: "NOTES", title: "GENERAL BRIEF TECHNICAL NOTES" },
+      { key: "fdn_layout", category: "FOUNDATION_LAYOUT", levelId: fdnLevel.id, title: "FOUNDATION PLAN LAYOUT & GRID ARRANGEMENT" },
+      { key: "fdn_details", category: "COLUMN_FOUNDATION_DETAILS", levelId: fdnLevel.id, title: "PAD FOUNDATION SCHEMATICS & COLUMN DETAILS" },
+      { key: "staircase", category: "STAIRCASE_DETAILS", title: "RC STAIRCASE REINFORCEMENT SECTIONS & DETAILS" }
+    ];
+
+    // For each upper/suspended level, generate the Floor Layout and Beam Details sheets
+    upperLevels.forEach(lvl => {
+      list.push(
+        { key: `floor_layout_${lvl.id}`, category: "FLOOR_LAYOUT", levelId: lvl.id, title: `${lvl.name.toUpperCase()} REINFORCEMENT GA LAYOUT` },
+        { key: `beam_details_${lvl.id}`, category: "BEAM_DETAILS_FLOOR", levelId: lvl.id, title: `${lvl.name.toUpperCase()} BEAM REINFORCEMENT LONGITUDINAL DETAILS` }
+      );
+    });
+
+    // Roof level sheet section layouts
+    if (roofLevel) {
+      list.push(
+        { key: "roof_layout", category: "ROOF_BEAM_LAYOUT", levelId: roofLevel.id, title: "ROOF RING BEAM GENERAL ARRANGEMENT LAYOUT" },
+        { key: "roof_beam_details", category: "ROOF_BEAM_REINFORCEMENT_DETAILS", levelId: roofLevel.id, title: "ROOF LEVEL RING BEAMS LONGITUDINAL REBAR PROFILES" }
+      );
+    }
+
+    return list.map((sh, idx) => {
+      const sn = idx + 1;
+      const no = sn < 10 ? `0${sn}` : `${sn}`;
+      return { ...sh, sn, no };
+    });
+  };
+
+  const sheets = generateDrawingSheetsObj();
+  const safeActiveSheetIndex = Math.min(activeSheetIndex, sheets.length > 0 ? sheets.length : 1);
+  const activeSheet = sheets.find(s => s.sn === safeActiveSheetIndex) || sheets[0];
+  const activeLevelId = activeSheet?.levelId || fdnLevel.id;
+
+  // Filter elements by the active sheet context level
+  const activeLevelCols = project.columns.filter(c => getColLevelId(c) === activeLevelId);
+  const activeLevelBeams = project.beams.filter(b => getBeamLevelId(b) === activeLevelId);
+  const activeLevelSlabs = project.slabs.filter(s => getSlabLevelId(s) === activeLevelId);
+
+  // Deriving groupings for layout details rendering
+  const groupedBeamsOnActiveLevel = groupLevelBeams(activeLevelBeams, project.beams, compiledData?.beams || {});
+  const groupedColumnsOnActiveLevel = groupLevelColumns(activeLevelCols, compiledData?.columns || {});
+
+  // Active selections inside current detail sheets
+  const [selectedBeamId, setSelectedBeamId] = useState<string>("");
+  const [selectedColId, setSelectedColId] = useState<string>("");
+
+  useEffect(() => {
+    if (activeLevelBeams.length > 0) {
+      const valid = activeLevelBeams.some(b => b.id === selectedBeamId);
+      if (!valid) setSelectedBeamId(activeLevelBeams[0].id);
+    } else {
+      setSelectedBeamId("");
+    }
+  }, [activeLevelId, activeLevelBeams.length]);
+
+  useEffect(() => {
+    if (activeLevelCols.length > 0) {
+      const valid = activeLevelCols.some(c => c.id === selectedColId);
+      if (!valid) setSelectedColId(activeLevelCols[0].id);
+    } else {
+      setSelectedColId("");
+    }
+  }, [activeLevelId, activeLevelCols.length]);
+
+  const activeBeamSelected = activeLevelBeams.find(b => b.id === selectedBeamId) || activeLevelBeams[0] || project.beams[0];
+  const activeColSelected = activeLevelCols.find(c => c.id === selectedColId) || activeLevelCols[0] || project.columns[0];
+
+  // Grid bounds for CAD coordinate scaling (Landscape 800x420)
+  const getGridBounds = () => {
+    const xGrids = [...project.gridLines].filter(g => g.axis === "X").sort((a,b) => a.coord - b.coord);
+    const yGrids = [...project.gridLines].filter(g => g.axis === "Y").sort((a,b) => a.coord - b.coord);
+    const minX = xGrids[0]?.coord ?? 0;
+    const maxX = xGrids[xGrids.length - 1]?.coord ?? 12;
+    const minY = yGrids[0]?.coord ?? 0;
+    const maxY = yGrids[yGrids.length - 1]?.coord ?? 12;
+
+    const spanX = Math.max(1, maxX - minX);
+    const spanY = Math.max(1, maxY - minY);
+
+    return { minX, maxX, minY, maxY, spanX, spanY, xGrids, yGrids };
+  };
+
+  const { minX, maxX, minY, maxY, spanX, spanY, xGrids, yGrids } = getGridBounds();
+
+  const scaleX = (x: number) => {
+    return 100 + ((x - minX) / spanX) * 600;
+  };
+
+  const scaleY = (y: number) => {
+    return 80 + ((y - minY) / spanY) * 260; // perfect margin height
+  };
+
+  // Global print function
   const handlePrint = () => {
     window.print();
   };
 
-  return (
-    <div className="flex flex-col gap-6" id="detailing_viewer_root">
-      {/* Control Panel */}
-      <div className="flex flex-wrap items-center justify-between gap-4 p-4 bg-[#252526] border border-[#2d2d2d] rounded-xl shadow-md">
-        <div className="flex bg-[#1e1e1e] rounded p-1 border border-[#2d2d2d]">
-          <button
-            onClick={() => setActiveTab("beam")}
-            className={`px-3 py-1.5 rounded text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-              activeTab === "beam" ? "bg-[#007acc] text-white font-extrabold shadow-sm" : "text-[#888888] hover:text-[#cccccc]"
-            }`}
-            id="tab_beam_detailing"
-          >
-            📏 Beam Detailing (A1)
-          </button>
-          <button
-            onClick={() => setActiveTab("column")}
-            className={`px-3 py-1.5 rounded text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-              activeTab === "column" ? "bg-[#007acc] text-white font-extrabold shadow-sm" : "text-[#888888] hover:text-[#cccccc]"
-            }`}
-            id="tab_column_detailing"
-          >
-            🔲 Column Detailing
-          </button>
-          <button
-            onClick={() => setActiveTab("notes")}
-            className={`px-3 py-1.5 rounded text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-              activeTab === "notes" ? "bg-[#007acc] text-white font-extrabold shadow-sm" : "text-[#888888] hover:text-[#cccccc]"
-            }`}
-            id="tab_structural_notes"
-          >
-            📋 Standard Notes & Stamps
-          </button>
-        </div>
+  // Reusable Elegant Title Block following the exact style of EVOLACE INFRATECH in GA.pdf
+  const renderCADTitleBlock = (dwgTitle: string, pageNo: string, isCadView: boolean) => {
+    const isDark = isCadView && (cadBackground === "cad");
+    const borderStyle = isDark ? "border-[#00ffff]/20" : "border-[#1e293b]/70";
+    const textPrimary = isDark ? "text-[#00ffff]" : "text-[#1e293b]";
+    const textGray = isDark ? "text-gray-400" : "text-gray-600";
+    const textWhite = isDark ? "text-white" : "text-black";
 
-        {/* Selection filters */}
-        <div className="flex flex-wrap items-center gap-3">
-          {activeTab === "beam" && project.beams.length > 0 && (
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-[#888888] font-mono font-medium">Select Beam:</span>
-              <select
-                value={selectedBeamId}
-                onChange={(e) => setSelectedBeamId(e.target.value)}
-                className="px-2.5 py-1.5 text-xs bg-[#1e1e1e] border border-[#2d2d2d] rounded text-white font-mono focus:outline-none"
-              >
-                {project.beams.map(b => (
-                  <option key={b.id} value={b.id}>{b.name} ({b.spanLength.toFixed(1)}m span)</option>
-                ))}
-              </select>
+    return (
+      <div className={`mt-auto shrink-0 border-t-2 ${borderStyle} pt-2 font-mono text-[9px]`}>
+        <div className="grid grid-cols-12 gap-0.5 border border-collapse border-slate-400 text-left">
+          
+          {/* REVISIONS TABLE */}
+          <div className="col-span-3 border-r border-slate-400 p-1 flex flex-col justify-between h-[52px]">
+            <div className="text-[7px] font-bold text-gray-500 uppercase border-b border-dashed border-slate-400 pb-0.5 flex justify-between">
+              <span>REVISIONS</span>
+              <span>DATE</span>
             </div>
-          )}
-
-          {activeTab === "column" && project.columns.length > 0 && (
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-[#888888] font-mono font-medium">Select Column:</span>
-              <select
-                value={selectedColumnId}
-                onChange={(e) => setSelectedColumnId(e.target.value)}
-                className="px-2.5 py-1.5 text-xs bg-[#1e1e1e] border border-[#2d2d2d] rounded text-white font-mono focus:outline-none"
-              >
-                {project.columns.map((col, idx) => {
-                  const gx = project.gridLines.find(g => g.id === col.gridXId)?.label || "";
-                  const gy = project.gridLines.find(g => g.id === col.gridYId)?.label || "";
-                  return (
-                    <option key={col.id} value={col.id}>Column at Grid {gx}-{gy}</option>
-                  );
-                })}
-              </select>
+            <div className="text-[7px] space-y-0.5 leading-none overflow-hidden text-gray-400">
+              <div className="flex justify-between"><span>01 ISSUED FOR CONSTRUCTION</span> <span>05/2026</span></div>
+              <div className="flex justify-between"><span>02 ENG REVIEW APPROVED</span> <span>06/2026</span></div>
             </div>
-          )}
-
-          <div className="flex bg-[#1e1e1e] rounded p-1 border border-[#2d2d2d]">
-            <button
-              onClick={() => setCadBackground("cad")}
-              className={`px-2 py-1 rounded text-[11px] font-mono font-bold transition-all cursor-pointer ${
-                cadBackground === "cad" ? "bg-[#007acc] text-white" : "text-[#888888] hover:text-[#cccccc]"
-              }`}
-            >
-              AutoCAD Theme
-            </button>
-            <button
-              onClick={() => setCadBackground("paper")}
-              className={`px-2 py-1 rounded text-[11px] font-mono font-bold transition-all cursor-pointer ${
-                cadBackground === "paper" ? "bg-[#007acc] text-white" : "text-[#888888] hover:text-[#cccccc]"
-              }`}
-            >
-              White Sheet
-            </button>
           </div>
 
-          <button
-            onClick={handlePrint}
-            className="px-3 py-1.5 text-xs font-mono font-bold text-black bg-[#22c55e] hover:bg-[#1eb052] rounded shadow-md cursor-pointer flex items-center gap-1 transition-colors"
-          >
-            <Printer className="w-4 h-4" /> PRINT SHEET
-          </button>
+          {/* CLIENT DETAILS */}
+          <div className="col-span-3 border-r border-slate-400 p-1.5 flex flex-col justify-center h-[52px] leading-tight select-text">
+            <span className="text-[7.5px] font-bold text-gray-500 uppercase block select-none">CLIENT :</span>
+            <strong className={`text-[10px] font-bold truncate block ${textWhite}`}>
+              {project.client || "MR. ABDULRASHEED NUNU"}
+            </strong>
+            <span className="text-[7px] font-mono text-zinc-500 truncate block uppercase">
+              76 BABATUNDE IDIAGBON, TANKE, ILORIN.
+            </span>
+          </div>
+
+          {/* PROJECT DESCRIPTION */}
+          <div className="col-span-2 border-r border-slate-400 p-1 flex flex-col justify-center h-[52px] leading-tight select-text">
+            <span className="text-[7.5px] font-bold text-gray-500 block select-none">PROJECT:</span>
+            <span className={`text-[8.5px] font-black truncate block uppercase tracking-tight text-red-500`}>
+              COMMERCIAL BUILDING
+            </span>
+            <span className={`text-[7px] truncate block font-semibold ${textGray}`}>
+              {dwgTitle}
+            </span>
+          </div>
+
+          {/* STRUCTURAL ENGINEER SEAL */}
+          <div className="col-span-2 border-r border-slate-400 p-1 flex flex-col justify-center items-start h-[52px] leading-none">
+            <strong className="text-red-600 text-[9px] font-black tracking-tight block">EVOLACE INFRATECH</strong>
+            <span className="text-[6px] text-gray-400 block mt-0.5 font-sans leading-relaxed">
+              15, Abikan Estate, Ilorin, Kwara State<br />
+              evolaceinfratech@gmail.com
+            </span>
+          </div>
+
+          {/* CAD DOCUMENT STATS */}
+          <div className="col-span-2 p-1 flex flex-col justify-between h-[52px] text-center bg-zinc-900/10">
+            <div className="grid grid-cols-2 gap-0.5 text-[6.5px] text-gray-500 uppercase font-mono leading-none border-b border-slate-400 pb-0.5">
+              <span className="border-r border-slate-400 pb-0.5">DESIGN</span>
+              <span>CHECK</span>
+            </div>
+            <div className="grid grid-cols-2 gap-0.5 text-[7px] text-gray-400 font-mono leading-none border-b border-slate-400 pb-0.5">
+              <span className="border-r border-slate-400 pb-0.5 truncate">Toyyib Y.</span>
+              <span className="truncate">Abdul. O.</span>
+            </div>
+            <div className="flex justify-between items-center text-[8px] font-black pt-0.5 leading-none">
+              <span className="text-gray-500">PAGE:</span>
+              <span className={`text-red-500 text-[10px]`}>{pageNo}</span>
+            </div>
+          </div>
+
         </div>
       </div>
+    );
+  };
 
-      {/* Main Detailing Sheet Container */}
+  // Individual structural sheet rendering engine
+  const drawRequiredSheet = (sheetSN: number, printMode: boolean = false) => {
+    const isCad = cadBackground === "cad" && !printMode;
+    const targetSheet = sheets.find(s => s.sn === sheetSN);
+    if (!targetSheet) return null;
+
+    const category = targetSheet.category;
+    const isCover = category === "COVER";
+
+    // Setup sheet style
+    const sheetBg = isCad ? "#090d16" : "#FFFFFF";
+    const sheetColor = isCad ? "#E2E8F0" : "#0F172A";
+    const gridCircleFill = isCad ? "#1e293b" : "#f1f5f9";
+    const gridCircleStroke = isCad ? "#38bdf8" : "#475569";
+    const structuralLineColor = isCad ? "#34d399" : "#16a34a"; // green
+    const rebarMainColor = "#ef4444"; // red
+    const spacerLineColor = isCad ? "#334155" : "#cbd5e1";
+
+    return (
       <div 
-        className="border border-[#2d2d2d] rounded-xl p-6 overflow-auto max-w-full flex flex-col items-center shadow-lg"
+        key={`dwg-sheet-${sheetSN}`}
+        className="w-full relative flex flex-col p-4 border border-zinc-700/80 rounded shadow-md select-none print:border-black print:shadow-none print:p-2"
         style={{
-          backgroundColor: cadBackground === "cad" ? "#111827" : "#FFFFFF",
-          color: cadBackground === "cad" ? "#FFFFFF" : "#0F172A",
-          minHeight: "650px"
+          aspectRatio: "1.414 / 1", // CAD A3 Landscape blueprint ratio
+          backgroundColor: sheetBg,
+          color: sheetColor,
+          minHeight: printMode ? "auto" : "540px"
         }}
       >
-        <div className="w-full max-w-[1000px] border border-dashed border-[#ff8800]/40 p-8 rounded bg-transparent flex flex-col justify-between" style={{ minHeight: "750px" }}>
+        {/* Double Border Frame Grid matching PDF CAD Layout standard */}
+        <div className={`flex-1 border-2 ${isCad ? 'border-sky-950/50' : 'border-[#0a1523]/70'} p-3.5 flex flex-col justify-between relative`}>
           
-          {/* BEAM DETAILING TAB */}
-          {activeTab === "beam" && currentBeam && beamResult && (
-            <div className="space-y-8 flex-1">
-              <div>
-                <h2 className="text-xl font-mono font-bold tracking-tight text-center" style={{ color: cadBackground === "cad" ? "#38BDF8" : "#1A56DB" }}>
-                  REINFORCED CONCRETE DETAILED DRAWING
-                </h2>
-                <p className="text-center font-mono text-xs text-slate-400 mt-1">
-                  DETAILED BEAM SECTION & RUN: {currentBeam.name} - {currentBeam.width}mm X {currentBeam.depth}mm DEEP
-                </p>
-              </div>
-
-              {/* Beam Elevation (Longitudinal View) */}
-              <div className="space-y-3">
-                <span className="text-xs font-bold font-mono text-amber-500 uppercase">1. Longitudinal Section (Elevation) - Scale 1:20</span>
-                <div 
-                  className="w-full border p-4 flex items-center justify-center rounded-lg"
-                  style={{ 
-                    backgroundColor: cadBackground === "cad" ? "#0F172A" : "#F8FAFC", 
-                    borderColor: cadBackground === "cad" ? "rgba(255,255,255,0.1)" : "#E2E8F0" 
-                  }}
-                >
-                  <svg width="850" height="250" viewBox="0 0 850 250" className="overflow-visible">
-                    {/* Background Gradients */}
-                    <rect x="0" y="0" width="850" height="250" fill="none" />
-
-                    {/* Column Supports (left, right) */}
-                    <rect x="80" y="40" width="60" height="150" fill="transparent" stroke={cadBackground === "cad" ? "#312E81" : "#E2E8F0"} strokeWidth="1.5" strokeDasharray="5,5" />
-                    <rect x="710" y="40" width="60" height="150" fill="transparent" stroke={cadBackground === "cad" ? "#312E81" : "#E2E8F0"} strokeWidth="1.5" strokeDasharray="5,5" />
-
-                    <text x="110" y="210" fill={cadBackground === "cad" ? "#94A3B8" : "#475569"} fontSize="11" textAnchor="middle" fontFamily="monospace">SUPPORT PIER (C1)</text>
-                    <text x="740" y="210" fill={cadBackground === "cad" ? "#94A3B8" : "#475569"} fontSize="11" textAnchor="middle" fontFamily="monospace">SUPPORT PIER (C2)</text>
-
-                    {/* Beam outline */}
-                    <rect x="140" y="80" width="570" height="70" fill={cadBackground === "cad" ? "rgba(16, 185, 129, 0.05)" : "#F1F5F9"} stroke={cadBackground === "cad" ? "#10B981" : "#059669"} strokeWidth="2" />
-                    <text x="425" y="120" fill={cadBackground === "cad" ? "#10B981" : "#047857"} fontSize="13" fontWeight="bold" textAnchor="middle" fontFamily="monospace">
-                      BEAM DESIGN: {currentBeam.name}
-                    </text>
-
-                    {/* REINFORCEMENTS LAYER */}
-                    {/* Top tension rebar line (Hangers) */}
-                    <line x1="100" y1="90" x2="750" y2="90" stroke="#EF4444" strokeWidth="2.5" />
-                    <path d="M 100 90 L 100 110" stroke="#EF4444" strokeWidth="2.5" fill="none" /> {/* L hook */}
-                    <path d="M 750 90 L 750 110" stroke="#EF4444" strokeWidth="2.5" fill="none" />
-
-                    {/* Bottom main tension bars */}
-                    <line x1="100" y1="140" x2="750" y2="140" stroke="#EC4899" strokeWidth="3" />
-                    <path d="M 100 140 L 100 120" stroke="#EC4899" strokeWidth="3" fill="none" /> {/* L hook */}
-                    <path d="M 750 140 L 750 120" stroke="#EC4899" strokeWidth="3" fill="none" />
-
-                    {/* Links/Stirrups vertical lines (shows density near support nodes) */}
-                    {/* Left support dense links */}
-                    {[145, 160, 175, 190, 205, 220, 235, 250].map((lx) => (
-                      <line key={`L-${lx}`} x1={lx} y1="90" x2={lx} y2="140" stroke="#F59E0B" strokeWidth="1.2" />
-                    ))}
-                    {/* Midspan spacing links */}
-                    {[275, 310, 345, 380, 415, 450, 485, 520, 555, 590, 615].map((lx) => (
-                      <line key={`M-${lx}`} x1={lx} y1="90" x2={lx} y2="140" stroke="#F59E0B" strokeWidth="1" strokeDasharray="2,2" />
-                    ))}
-                    {/* Right support dense links */}
-                    {[635, 650, 665, 680, 695, 710, 725, 740, 747].map((lx) => (
-                      <line key={`R-${lx}`} x1={lx} y1="90" x2={lx} y2="140" stroke="#F59E0B" strokeWidth="1.2" />
-                    ))}
-
-                    {/* TEXT LABELS */}
-                    {/* Top support label */}
-                    <text x="425" y="75" fill="#EF4444" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">
-                      {beamResult.provSteelAreaSupport} HANGERS (T1 & T2)
-                    </text>
-                    <path d="M 425 80 L 425 88" stroke="#EF4444" strokeWidth="1" strokeDasharray="2,2" />
-
-                    {/* Bottom main steel label */}
-                    <text x="425" y="160" fill="#EC4899" fontSize="10" fontWeight="bold" textAnchor="middle" fontFamily="monospace">
-                      {beamResult.provSteelAreaMidSpan} MAIN TENSION BARS (B1)
-                    </text>
-                    <path d="M 425 142 L 425 150" stroke="#EC4899" strokeWidth="1" strokeDasharray="2,2" />
-
-                    {/* Links stirrups label pointer */}
-                    <text x="210" y="185" fill="#F59E0B" fontSize="9" fontWeight="semibold" textAnchor="middle" fontFamily="monospace">
-                      Links: {beamResult.linkDetails}
-                    </text>
-                    <path d="M 210 175 L 210 140" stroke="#F59E0B" strokeWidth="0.8" />
-
-                    {/* Total Span Indicator */}
-                    <line x1="140" y1="230" x2="710" y2="230" stroke={cadBackground === "cad" ? "#FFFFFF" : "#475569"} strokeWidth="1" />
-                    <line x1="140" y1="225" x2="140" y2="235" stroke={cadBackground === "cad" ? "#FFFFFF" : "#475569"} strokeWidth="1" />
-                    <line x1="710" y1="225" x2="710" y2="235" stroke={cadBackground === "cad" ? "#FFFFFF" : "#475569"} strokeWidth="1" />
-                    <text x="425" y="242" fill={cadBackground === "cad" ? "#FFFFFF" : "#475569"} fontSize="11" fontWeight="bold" textAnchor="middle" fontFamily="monospace">
-                      CLEAR SPAN = {currentBeam.spanLength.toFixed(2)} meters
-                    </text>
-                  </svg>
-                </div>
-              </div>
-
-              {/* Beam Cross Section Detail */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="space-y-3">
-                  <span className="text-xs font-bold font-mono text-amber-500 uppercase">2. Typical Beam Cross Section - Scale 1:10</span>
-                  <div 
-                    className="h-56 border p-4 flex items-center justify-center rounded-lg"
-                    style={{ 
-                      backgroundColor: cadBackground === "cad" ? "#0F172A" : "#F8FAFC", 
-                      borderColor: cadBackground === "cad" ? "rgba(255,255,255,0.1)" : "#E2E8F0" 
-                    }}
-                  >
-                    <svg width="220" height="200" viewBox="0 0 220 200" className="overflow-visible">
-                      {/* Section outline rect */}
-                      <rect x="50" y="20" width="120" height="150" fill="none" stroke={cadBackground === "cad" ? "#10B981" : "#059669"} strokeWidth="2" />
-                      
-                      {/* Shear strap stirrup outline */}
-                      <rect x="62" y="32" width="96" height="126" fill="none" stroke="#F59E0B" strokeWidth="1.5" rx="4" />
-                      
-                      {/* Anchorage Hanger bars - 2 circles top */}
-                      <circle cx="70" cy="40" r="5" fill="#EF4444" />
-                      <circle cx="150" cy="40" r="5" fill="#EF4444" />
-
-                      {/* Bottom tension bars - circles */}
-                      <circle cx="70" cy="150" r="6" fill="#EC4899" />
-                      <circle cx="110" cy="150" r="6" fill="#EC4899" />
-                      <circle cx="150" cy="150" r="6" fill="#EC4899" />
-
-                      {/* Legend notations */}
-                      <text x="180" y="44" fill="#EF4444" fontSize="9" fontWeight="bold" fontFamily="monospace">2Y12 (Hang.)</text>
-                      <line x1="155" y1="40" x2="175" y2="40" stroke="#EF4444" strokeWidth="0.8" />
-
-                      <text x="180" y="154" fill="#EC4899" fontSize="9" fontWeight="bold" fontFamily="monospace">{beamResult.provSteelAreaMidSpan} (Main)</text>
-                      <line x1="155" y1="150" x2="175" y2="150" stroke="#EC4899" strokeWidth="0.8" />
-
-                      {/* Dimension labels width & depth */}
-                      <text x="110" y="185" fill={cadBackground === "cad" ? "#FFFFFF" : "#1E293B"} fontSize="9.5" fontWeight="bold" fontFamily="monospace" textAnchor="middle">
-                        Width = {currentBeam.width}mm
-                      </text>
-                      <text x="30" y="95" fill={cadBackground === "cad" ? "#FFFFFF" : "#1E293B"} fontSize="9.5" fontWeight="bold" fontFamily="monospace" textAnchor="middle" transform="rotate(-90, 30, 95)">
-                        Depth = {currentBeam.depth}mm
-                      </text>
-                    </svg>
-                  </div>
-                </div>
-
-                {/* Material Scheduling Summary card */}
-                <div className="space-y-3">
-                  <span className="text-xs font-bold font-mono text-amber-500 uppercase">3. Detailing Schedule Parameters</span>
-                  <div className="bg-slate-900 border border-slate-800 rounded-lg p-4 font-mono text-xs text-slate-300 space-y-2.5">
-                    <div className="text-[#3fc1ff] font-bold border-b border-sky-400/20 pb-1">Nigeria Reinforcement Standards</div>
-                    <div className="flex justify-between">
-                      <span>Concrete cover to rebar:</span>
-                      <span className="text-white">25 mm</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Aggregates limit size:</span>
-                      <span className="text-white">20 mm (Hard Granite)</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Lap Anchorage Length:</span>
-                      <span className="text-white">40 * bar dia (~640mm)</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Splicing standard:</span>
-                      <span className="text-white">Offset splicing rules</span>
-                    </div>
-                    <div className="flex justify-between text-[#facc15] font-bold pt-1.5 border-t border-slate-800">
-                      <span>Total Beam Concrete:</span>
-                      <span>{beamResult.concreteVolume} m³</span>
-                    </div>
-                    <div className="flex justify-between text-[#facc15] font-bold">
-                      <span>Beam Rebar Weight:</span>
-                      <span>{beamResult.rebarWeightKg} kg</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* COLUMN DETAILING TAB */}
-          {activeTab === "column" && currentColumn && colResult && (
-            <div className="space-y-8 flex-1">
-              <div>
-                <h2 className="text-xl font-mono font-bold tracking-tight text-center" style={{ color: cadBackground === "cad" ? "#38BDF8" : "#1A56DB" }}>
-                  COLUMN REINFORCED REBAR DETAIL VIEWER
-                </h2>
-                <p className="text-center font-mono text-xs text-slate-400 mt-1">
-                  DETAILED VIEW OF VERTICAL COLUMN: {currentColumn.width}mm X {currentColumn.depth}mm PIER
-                </p>
-              </div>
-
-              {/* Column Layout */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
-                {/* Column Cross Section SVG */}
-                <div className="space-y-3">
-                  <span className="text-xs font-bold font-mono text-emerald-500 uppercase">1. Cross-Section Plan View - Scale 1:10</span>
-                  <div 
-                    className="h-64 border p-4 flex items-center justify-center rounded-lg"
-                    style={{ 
-                      backgroundColor: cadBackground === "cad" ? "#0F172A" : "#F8FAFC", 
-                      borderColor: cadBackground === "cad" ? "rgba(255,255,255,0.1)" : "#E2E8F0" 
-                    }}
-                  >
-                    <svg width="240" height="220" viewBox="0 0 240 220" className="overflow-visible">
-                      {/* Column Boundary block */}
-                      {currentColumn.shape === ColumnShape.RECTANGULAR ? (
-                        <rect x="50" y="30" width="130" height="130" fill="none" stroke={cadBackground === "cad" ? "#10B981" : "#059669"} strokeWidth="2.5" />
-                      ) : (
-                        <circle cx="115" cy="95" r="65" fill="none" stroke={cadBackground === "cad" ? "#10B981" : "#059669"} strokeWidth="2.5" />
-                      )}
-
-                      {/* Links loop */}
-                      <rect x="62" y="42" width="106" height="106" fill="none" stroke="#F59E0B" strokeWidth="1.5" rx="6" />
-
-                      {/* Longitudinal bars (Circles) - 4 standard corner bars */}
-                      <circle cx="68" cy="48" r="6" fill="#F43F5E" />
-                      <circle cx="162" cy="48" r="6" fill="#F43F5E" />
-                      <circle cx="68" cy="142" r="6" fill="#F43F5E" />
-                      <circle cx="162" cy="142" r="6" fill="#F43F5E" />
-
-                      {/* Additional middle bars if count is 6 */}
-                      {colResult.mainBarCount >= 6 && (
-                        <>
-                          <circle cx="115" cy="48" r="6" fill="#F43F5E" />
-                          <circle cx="115" cy="142" r="6" fill="#F43F5E" />
-                        </>
-                      )}
-
-                      {/* Additional sidebar bars if count is 8 */}
-                      {colResult.mainBarCount >= 8 && (
-                        <>
-                          <circle cx="68" cy="95" r="6" fill="#F43F5E" />
-                          <circle cx="162" cy="95" r="6" fill="#F43F5E" />
-                        </>
-                      )}
-
-                      {/* Dimension lines */}
-                      <text x="115" y="182" fill={cadBackground === "cad" ? "#FFFFFF" : "#1E293B"} fontSize="10" fontWeight="bold" fontFamily="monospace" textAnchor="middle">
-                        Width b = {currentColumn.width}mm
-                      </text>
-                      <text x="32" y="95" fill={cadBackground === "cad" ? "#FFFFFF" : "#1E293B"} fontSize="10" fontWeight="bold" fontFamily="monospace" textAnchor="middle" transform="rotate(-90, 32, 95)">
-                        Depth h = {currentColumn.depth}mm
-                      </text>
-
-                      {/* Detail steel pointers */}
-                      <text x="185" y="98" fill="#F43F5E" fontSize="9" fontWeight="bold" fontFamily="monospace">
-                        {colResult.mainBarCount}Y{colResult.mainBarSize}
-                      </text>
-                      <line x1="164" y1="95" x2="182" y2="95" stroke="#F43F5E" strokeWidth="0.8" />
-                    </svg>
-                  </div>
-                </div>
-
-                {/* Specifications details */}
-                <div className="space-y-3">
-                  <span className="text-xs font-bold font-mono text-emerald-500 uppercase">2. Column Structural Audit</span>
-                  <div className="bg-slate-900 border border-slate-800 rounded-lg p-5 font-mono text-xs text-slate-300 space-y-3">
-                    <div className="text-emerald-400 font-bold border-b border-emerald-400/20 pb-1">Calculation parameters (NBC Standards)</div>
-                    <div className="flex justify-between">
-                      <span>Ultimate Axial Load N:</span>
-                      <span className="text-white font-bold">{colResult.ultimateAxialLoad} kN</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Concrete Volume:</span>
-                      <span className="text-white">{colResult.concreteVolume.toFixed(3)} m³</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Weight of steel:</span>
-                      <span className="text-white">{colResult.rebarWeightKg} kg</span>
-                    </div>
-                    <div className="flex justify-between text-emerald-400 font-bold border-t border-slate-800 pt-1.5 bg-[#1a1a1b]/40">
-                      <span>Provided Steel Area:</span>
-                      <span>{colResult.providedSteelArea} mm²</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Steel volume %:</span>
-                      <span className={colResult.steelPercentage < 0.4 ? "text-red-500" : "text-white"}>
-                        {colResult.steelPercentage}% (Min 0.4%)
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Bind Links size:</span>
-                      <span className="text-white">Y{colResult.linkSize} @ {colResult.linkSpacing}mm</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* STRUCTURAL NOTES TAB */}
-          {activeTab === "notes" && (
-            <div className="space-y-6 flex-1 text-slate-700">
-              <h3 className="text-lg font-bold font-mono text-slate-800 border-b border-slate-200 pb-2 flex items-center gap-1.5" style={{ color: cadBackground === "cad" ? "#FFFFFF" : "" }}>
-                📋 Standard Structural Notes & COREN Certification Requirements
-              </h3>
-
-              <div 
-                className="p-5 border rounded-lg font-mono text-[11px] leading-relaxed space-y-4"
-                style={{ 
-                  backgroundColor: cadBackground === "cad" ? "#0F172A" : "#FFFFFF", 
-                  borderColor: cadBackground === "cad" ? "rgba(255,255,255,0.1)" : "#E2E8F0",
-                  color: cadBackground === "cad" ? "#D1D5DB" : ""
-                }}
-              >
-                <div className="font-bold text-center border-b border-dashed pb-2 underline mb-2 tracking-wide" style={{ color: cadBackground === "cad" ? "#818CF8" : "#1A56DB" }}>
-                  A. STRUCTURAL DESIGN AND SPECIFICATION NOTES
-                </div>
-                <div>
-                  <strong>1. GENERAL SPECIFICATIONS:</strong>
-                  <ul className="list-disc pl-4 space-y-1 mt-1 font-mono">
-                    <li>This design complies with the NBC (Nigerian Building Code) and BS 8110 (Parts 1, 2 & 3: Structural Use of Concrete).</li>
-                    <li>All structural dimensions are to be verified on-site by the project site director before commencement of shuttering.</li>
-                  </ul>
-                </div>
-
-                <div>
-                  <strong>2. MATERIALS SPECIFICATIONS:</strong>
-                  <ul className="list-disc pl-4 space-y-1 mt-1 font-mono">
-                    <li><strong>Concrete work:</strong> Characteristic compressive strength at 28-day curing period shall be C20/25 (f_cu = 20 N/mm²) for beams, slabs and common foundation columns. Volumetric mix ratio is <strong>1:2:4</strong> (Dangote structural Portland cement, local sharp sand, clean crushed 3/4" granite aggregate).</li>
-                    <li><strong>Reinforcement:</strong> High-yield steel reinforcement bars denoted by prefix Y (f_y = 410 N/mm²) and links/stirrups mild bond standard bars (f_yv = 250 N/mm²).</li>
-                  </ul>
-                </div>
-
-                <div>
-                  <strong>3. REINFORCED CONCRETE NOMINAL COVERS:</strong>
-                  <div className="grid grid-cols-3 gap-2 mt-2 font-mono bg-slate-800/25 p-2 rounded border border-dashed text-center">
-                    <div>SLAB PANEL: <strong style={{ color: "#10B981" }}>20mm</strong></div>
-                    <div>BEAM GIRDERS: <strong style={{ color: "#10B981" }}>25mm</strong></div>
-                    <div>COLUMN PIERS: <strong style={{ color: "#10B981" }}>30mm</strong></div>
-                  </div>
-                </div>
-
-                <div className="pt-4 border-t border-dashed mt-4 text-center">
-                  <div className="inline-block p-4 border-2 border-slate-500 rounded text-center max-w-[320px] font-mono mx-auto">
-                    <div className="text-[10px] font-bold">COUNCIL FOR THE REGULATION OF ENGINEERING IN NIGERIA (COREN)</div>
-                    <div className="w-24 h-24 border-2 border-dashed border-slate-400 mx-auto my-3 flex items-center justify-center text-[9px] text-slate-400 text-center">
-                      PLACE PROFESSIONAL COREN ENGINE REGISTRATION STAMP HERE
-                    </div>
-                    <div className="text-[8px] text-slate-500 select-none">Applet Ref: NAU/PRO/STR/2026/06</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TITLE SHEET BLOCK (CAD BORDER SHEET) */}
-          <div className="border-t-2 border-slate-400 pt-4 mt-8 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs font-mono select-none">
-            <div className="border border-[#2d2d2d] p-2.5 rounded flex flex-col justify-between">
-              <div>PROJECT: <strong className="block text-slate-400 dark:text-slate-300 mt-1 uppercase">{project.name || "UNNAMED BUILDING DESIGN"}</strong></div>
-              <div className="mt-2 text-[10px] text-slate-400">LOCATION: {project.location || "LAGOS, NIGERIA"}</div>
-            </div>
-            <div className="border border-[#2d2d2d] p-2.5 rounded flex flex-col justify-between">
-              <div>CLIENT: <strong className="block text-slate-400 dark:text-slate-300 mt-1 uppercase">{project.client || "PRIVATE INVESTOR"}</strong></div>
-              <div className="mt-2 text-[10px] text-slate-400">DESIGN STANDARD: BS 8110 (1997) / NBC COREN Standard</div>
-            </div>
-            <div className="border border-[#2d2d2d] p-2.5 rounded grid grid-cols-2 gap-1.5 text-[10px]">
-              <div>DWG NO: <strong className="block text-[#ff8800]">N-dwg-ST-01</strong></div>
-              <div>SCALE: <strong className="block">As Noted</strong></div>
-              <div>DESIGNED: <strong className="block truncate uppercase">{project.designedBy || "N/A"}</strong></div>
-              <div>CHECKED: <strong className="block truncate uppercase">{project.checkedBy || "N/A"}</strong></div>
-            </div>
+          {/* Subtle safety header label */}
+          <div className="absolute top-1.5 left-2 pointer-events-none text-[6.5px] font-mono tracking-tight text-gray-500 opacity-60">
+            SYSTEM BS 8110 ENGINE: CERTIFIED FOR ROYAL AUDIT PROCESSES • PORTFOLIO CORE REBAR COPES
           </div>
+
+          {/* SHEET CONTENT ROUTER */}
+          {category === "COVER" && (
+            <div className="flex-1 flex flex-col items-center justify-around text-center py-6">
+              <div className="space-y-2 border-b-2 border-dashed border-red-500/40 pb-4 w-full">
+                <h1 className="text-4xl font-extrabold tracking-[0.2em] font-mono uppercase text-red-600">
+                  PROPOSED BUILDING PLAN
+                </h1>
+                <p className="text-sm tracking-widest text-[#64748b] uppercase font-mono max-w-xl mx-auto font-extrabold">
+                  {project.location || "76 BABATUNDE IDIAGBON, TANKE, ILORIN KWARA STATE."}
+                </p>
+              </div>
+
+              <div className="space-y-4 my-4">
+                <span className={`text-[10px] uppercase font-bold tracking-[0.3em] font-mono px-4 py-1.5 rounded-full border ${isCad ? "border-cyan-800 bg-[#0e213b]/60" : "border-slate-300 bg-slate-50"}`}>
+                  STRUCTURAL WORKING DRAWING
+                </span>
+                <h2 className={`text-3xl font-black uppercase tracking-[0.05em] font-serif ${isCad ? "text-slate-100" : "text-slate-900"}`}>
+                  STRUCTURAL REBAR DETAILS & SCHEMATICS
+                </h2>
+                <div className="text-[10.5px] font-mono text-emerald-500 font-bold uppercase tracking-wider flex items-center justify-center gap-1.5">
+                  <span>BS 8110 STRUCTURAL CONCRETE STANDARD</span>
+                  <span>•</span>
+                  <span>EVOLACE INFRATECH DESIGN CODES</span>
+                </div>
+              </div>
+
+              <div className="w-full grid grid-cols-2 gap-8 max-w-3xl border-t-2 border-dashed border-slate-500/20 pt-4 text-left font-mono text-xs">
+                <div className="space-y-1">
+                  <span className="text-[9px] uppercase font-bold text-gray-500 font-sans">CLIENT:</span>
+                  <div className="font-bold uppercase tracking-wide text-zinc-400 select-text">
+                    {project.client || "MR. ABDULRASHEED NUNU"}
+                  </div>
+                </div>
+                <div className="space-y-1 text-right">
+                  <span className="text-[9px] uppercase font-bold text-gray-500 font-sans">STRUCTURAL ENGINEER:</span>
+                  <div className="font-extrabold uppercase tracking-wide text-cyan-400 select-text">
+                    EVOLACE INFRATECH
+                  </div>
+                  <div className="text-[9px] text-[#88888b] leading-tight">
+                    15, Abikan Estate, Ilorin. 0802 529 5988
+                  </div>
+                </div>
+              </div>
+
+              <div className="w-full flex justify-between items-center text-[9px] font-mono text-[#888c94] mt-4 border-t border-slate-500/10 pt-2 shrink-0">
+                <span>PROJECT ID: {project.id}</span>
+                <span>ORIGINAL ISSUE DATE: {project.date || "MAY, 2022"}</span>
+                <span>DRAWINGS SCALE: N.T.S</span>
+              </div>
+            </div>
+          )}
+
+          {category === "NOTES" && (
+            <div className="flex-1 flex flex-col justify-start p-1.5 text-left font-mono text-[8px] leading-relaxed">
+              <div className="text-center mb-1 shrink-0">
+                <h3 className={`text-xs font-black tracking-wider uppercase underline ${isCad ? "text-cyan-400" : "text-blue-900"}`}>
+                  GENERAL STRUCTURAL NOTES & DESIGN SPECIFICATIONS
+                </h3>
+              </div>
+
+              {/* 4-column elegant general drafting notes as shown in GA.pdf page 3 */}
+              <div className="flex-1 grid grid-cols-4 gap-3 overflow-hidden text-justify">
+                
+                {/* Column 1: General provisions */}
+                <div className="space-y-1">
+                  <div className="font-bold border-b border-orange-500/30 text-[8.5px] pb-0.5 text-orange-400 uppercase">1. General Directives</div>
+                  <p>1.1. All methods, materials and workmanship shall strictly conform to the dictates of good structural engineering practice and COREN standards.</p>
+                  <p>1.2. The building contractor should notify the site engineer immediately of any on-site grid or structural dimension discrepancy.</p>
+                  <p>1.3. Do not scale measurements directly from paper layout drawings. Only rely on specified dimensions.</p>
+                </div>
+
+                {/* Column 2: Concrete Grade */}
+                <div className="space-y-1">
+                  <div className="font-bold border-b border-orange-500/30 text-[8.5px] pb-0.5 text-orange-400 uppercase">2. Concrete Work</div>
+                  <p>2.1. Maximum aggregates size to be 20mm unless noted otherwise. Concrete to have minimum compressive strength of 25MPa at 28 days.</p>
+                  <p>2.2. Standard mix ratio 1:2:4 for slabs and ring beams. 1:1.5:3 for columns and heavily loaded girders.</p>
+                  <p>2.3. Water-cement ratio strictly capped to <strong>0.45</strong>.</p>
+                </div>
+
+                {/* Column 3: Covers & Reinforcement standards */}
+                <div className="space-y-1">
+                  <div className="font-bold border-b border-orange-500/30 text-[8.5px] pb-0.5 text-orange-400 uppercase">3. Concrete Covers & Rebars</div>
+                  <p>3.1. Nominal structural concrete covers:</p>
+                  <ul className="list-disc pl-3 leading-snug">
+                    <li>PAD BASES / FOUNDATION: 50mm</li>
+                    <li>SUPPORT COLUMNS: 30mm</li>
+                    <li>CONCRETE BEAMS / LINTELS: 25mm</li>
+                    <li>SUSPENDED SLABS: 20mm</li>
+                  </ul>
+                  <p>3.2. Deformed high-yield steel reinforcement bars shall comply with <strong>BS 4449 Grade 460</strong>.</p>
+                </div>
+
+                {/* Column 4: Foundation details */}
+                <div className="space-y-1">
+                  <div className="font-bold border-b border-orange-500/30 text-[8.5px] pb-0.5 text-orange-400 uppercase">4. Foundation & Soils</div>
+                  <p>4.1. Foundation design is based on assumed soil bearing capacity of <strong>150 kN/m²</strong>.</p>
+                  <p>4.2. Clear all topsoil before placing hardcore rock material. Provide 50mm plain concrete blinding layer Grade 15 below pad bases.</p>
+                  <p>4.3. Double coiled spring washers or lock nuts must be provided on all structural joint bolt assemblies.</p>
+                </div>
+
+              </div>
+
+              {/* Compilation Metadata panel */}
+              <div className="mt-2 text-[7.5px] p-1 border border-zinc-500/30 rounded bg-zinc-950/20 text-slate-400 font-mono flex justify-between">
+                <span>STRUCTURAL CODE COMPLIANCE: BS 8110:1997 PARS 1-2 & NIGERIAN CODE METRICS ACCORDED</span>
+                <span>LAST ENGINE SYNC: {compiledData?.compiledAt || "NOT COMPILED"}</span>
+              </div>
+            </div>
+          )}
+
+          {category === "FOUNDATION_LAYOUT" && (
+            <div className="flex-1 flex flex-col justify-start text-left">
+              <div className="text-center mb-1">
+                <h3 className={`text-xs font-black uppercase tracking-wider ${isCad ? "text-cyan-400" : "text-blue-900"}`}>
+                  FOUNDATION LAYOUT & TIE BEAM REBAR RECOGNITION PLAN
+                </h3>
+              </div>
+
+              <div className="flex-1 w-full bg-zinc-950/20 border border-zinc-800 rounded relative overflow-hidden">
+                <svg width="100%" height="100%" viewBox="0 0 800 400" className="overflow-visible font-mono">
+                  {/* Grid Lines */}
+                  {xGrids.map((gx) => (
+                    <g key={gx.id}>
+                      <line x1={scaleX(gx.coord)} y1="40" x2={scaleX(gx.coord)} y2="340" stroke={spacerLineColor} strokeWidth="0.8" strokeDasharray="3,3" />
+                      <circle cx={scaleX(gx.coord)} cy="30" r="10" fill={gridCircleFill} stroke={gridCircleStroke} strokeWidth="1" />
+                      <text x={scaleX(gx.coord)} y="33" textAnchor="middle" fontSize="8" fill={isCad ? "#38bdf8" : "#1e293b"} fontWeight="bold">{gx.label}</text>
+                    </g>
+                  ))}
+                  {yGrids.map((gy) => (
+                    <g key={gy.id}>
+                      <line x1="60" y1={scaleY(gy.coord)} x2="740" y2={scaleY(gy.coord)} stroke={spacerLineColor} strokeWidth="0.8" strokeDasharray="3,3" />
+                      <circle cx="750" cy={scaleY(gy.coord)} r="10" fill={gridCircleFill} stroke={gridCircleStroke} strokeWidth="1" />
+                      <text x="750" y={scaleY(gy.coord) + 3} textAnchor="middle" fontSize="8" fill={isCad ? "#38bdf8" : "#1e293b"} fontWeight="bold">{gy.label}</text>
+                    </g>
+                  ))}
+
+                  {/* Ground Foundation Tie-Beams Layer outlines matching PDF */}
+                  {project.beams.filter(b => getBeamLevelId(b) === fdnLevel.id).map((bm) => {
+                    const startXG = xGrids.find(g => g.id === bm.startGridXId);
+                    const startYG = yGrids.find(g => g.id === bm.startGridYId);
+                    const endXG = xGrids.find(g => g.id === bm.endGridXId);
+                    const endYG = yGrids.find(g => g.id === bm.endGridYId);
+                    if (!startXG || !startYG || !endXG || !endYG) return null;
+
+                    const sx = scaleX(startXG.coord);
+                    const sy = scaleY(startYG.coord);
+                    const ex = scaleX(endXG.coord);
+                    const ey = scaleY(endYG.coord);
+
+                    return (
+                      <g key={`beam-layout-${bm.id}`}>
+                        <line x1={sx} y1={sy} x2={ex} y2={ey} stroke={structuralLineColor} strokeWidth="5" opacity="0.6" />
+                        <line x1={sx} y1={sy} x2={ex} y2={ey} stroke="#FFFFFF" strokeWidth="1" opacity="0.4" />
+                        
+                        {/* Text note callouts representing structural indices */}
+                        <text x={(sx + ex) / 2} y={(sy + ey) / 2 - 5} fill={isCad ? "#34d399" : "#1e293b"} fontSize="6.5" textAnchor="middle" fontWeight="bold">
+                          {bm.name}
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  {/* Footing Pad Bases Layer - Rendered as squares with diagonal reinforcement indicator */}
+                  {project.columns.filter(c => getColLevelId(c) === fdnLevel.id).map((col) => {
+                    const gx = xGrids.find(g => g.id === col.gridXId);
+                    const gy = yGrids.find(g => g.id === col.gridYId);
+                    if (!gx || !gy) return null;
+
+                    const cx = scaleX(gx.coord);
+                    const cy = scaleY(gy.coord);
+                    
+                    // Determine Type sizing visually
+                    const baseSize = col.width >= 300 ? 32 : 24;
+                    const result = getCachedColumnResult(col.id);
+                    const baseTypeLabel = col.width >= 300 ? "F-B" : "F-A";
+
+                    return (
+                      <g key={`pad-base-layout-${col.id}`}>
+                        {/* Concrete Pad Outline */}
+                        <rect x={cx - baseSize/2} y={cy - baseSize/2} width={baseSize} height={baseSize} fill="none" stroke={structuralLineColor} strokeWidth="1.2" />
+                        {/* Red Column Core */}
+                        <rect x={cx - 5} y={cy - 5} width="10" height="10" fill="#ef4444" opacity="0.8" />
+                        {/* Pad type text marker */}
+                        <text x={cx + baseSize/2 + 2} y={cy + 3} fill={isCad ? "#ef4444" : "#b91c1c"} fontSize="5.5" fontWeight="bold">
+                          {baseTypeLabel} ({col.name || "CT1"})
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  {/* A193 Mesh notation indicators in grid spaces */}
+                  <g transform="translate(140, 110)" opacity="0.6">
+                    <line x1="0" y1="0" x2="35" y2="35" stroke="#ef4444" strokeWidth="1" />
+                    <line x1="35" y1="0" x2="0" y2="35" stroke="#ef4444" strokeWidth="1" />
+                    <rect x="0" y="0" width="35" height="35" fill="none" stroke="#ef4444" strokeWidth="0.5" strokeDasharray="1,1" />
+                    <text x="17" y="17" fill="#ef4444" fontSize="6.5" textAnchor="middle" fontWeight="bold">A193 MESH</text>
+                  </g>
+                  <g transform="translate(480, 240)" opacity="0.6">
+                    <line x1="0" y1="0" x2="35" y2="35" stroke="#ef4444" strokeWidth="1" />
+                    <line x1="35" y1="0" x2="0" y2="35" stroke="#ef4444" strokeWidth="1" />
+                    <rect x="0" y="0" width="35" height="35" fill="none" stroke="#ef4444" strokeWidth="0.5" strokeDasharray="1,1" />
+                    <text x="17" y="17" fill="#ef4444" fontSize="6.5" textAnchor="middle" fontWeight="bold">A193 MESH</text>
+                  </g>
+
+                </svg>
+                {/* Scale reference bar */}
+                <span className="absolute bottom-2 left-3 font-mono text-[7px] text-gray-500 bg-black/40 px-2 py-0.5 rounded">
+                  CAD SCALE: 1:50 METRIC PROJECTIONS
+                </span>
+              </div>
+            </div>
+          )}
+
+          {category === "COLUMN_FOUNDATION_DETAILS" && (
+            <div className="flex-1 flex flex-col justify-start text-left">
+              <div className="text-center mb-1">
+                <h3 className={`text-xs font-black uppercase tracking-wider ${isCad ? "text-cyan-400" : "text-blue-900"}`}>
+                  FOUNDATION PAD TYPES & TYPICAL COLUMN PIER DETAILED ELEVATION
+                </h3>
+              </div>
+
+              <div className="flex-1 grid grid-cols-12 gap-3 min-h-[290px]">
+                
+                {/* BASE TYPE ELEVATIONS */}
+                <div className="col-span-6 border border-zinc-700/40 rounded p-2 flex flex-col bg-zinc-950/10 justify-between">
+                  <div className="font-bold text-[8.5px] text-amber-500 font-mono border-b border-dashed border-zinc-800 pb-1 mb-1 tracking-wider uppercase">
+                    A. TYPICAL ISOLATED PAD BASES REBAR DETAIL (SCALE 1:20)
+                  </div>
+
+                  <div className="flex-1 grid grid-cols-2 gap-2">
+                    {/* BASE TYPE A SECTION ELEVATION */}
+                    <div className="border border-zinc-800/60 rounded p-1 flex flex-col items-center justify-center relative bg-black/10">
+                      <span className="absolute top-1 left-2 font-mono text-[7px] text-cyan-400 font-bold">BASE TYPE A (LIGHT LOADS)</span>
+                      
+                      <svg width="170" height="150" viewBox="0 0 220 150" className="overflow-visible font-mono">
+                        {/* ground line indicator */}
+                        <line x1="10" y1="50" x2="210" y2="50" stroke="#854d0e" strokeWidth="1.5" strokeDasharray="3,2" />
+                        <text x="15" y="44" fill="#854d0e" fontSize="6.5">G.L (GROUND LEVEL)</text>
+
+                        {/* sandcrete blinding concrete block */}
+                        <rect x="40" y="118" width="140" height="8" fill="none" stroke="#6b7280" strokeWidth="1" />
+                        <text x="110" y="124" fill="#6b7280" fontSize="6" textAnchor="middle">50mm BLINDING CONCRETE</text>
+
+                        {/* main concrete pad */}
+                        <path d="M 40 118 L 40 100 L 90 95 L 90 5 L 130 5 L 130 95 L 180 100 L 180 118 Z" fill="none" stroke={structuralLineColor} strokeWidth="1.8" />
+                        
+                        {/* bottom reinforcement grid mesh representation */}
+                        <line x1="50" y1="110" x2="170" y2="110" stroke="#ef4444" strokeWidth="2" />
+                        {/* hooks */}
+                        <line x1="50" y1="110" x2="50" y2="100" stroke="#ef4444" strokeWidth="2" />
+                        <line x1="170" y1="110" x2="170" y2="100" stroke="#ef4444" strokeWidth="2" />
+
+                        {/* dot rebar crosses */}
+                        <circle cx="65" cy="110" r="2.5" fill="#ef4444" />
+                        <circle cx="85" cy="110" r="2.5" fill="#ef4444" />
+                        <circle cx="105" cy="110" r="2.5" fill="#ef4444" />
+                        <circle cx="125" cy="110" r="2.5" fill="#ef4444" />
+                        <circle cx="145" cy="110" r="2.5" fill="#ef4444" />
+                        <circle cx="155" cy="110" r="2.5" fill="#ef4444" />
+
+                        {/* rebar text annotations */}
+                        <text x="110" y="137" fill="#ef4444" fontSize="7.5" textAnchor="middle" fontWeight="bold">Y12 @ 150 B/W (B1)</text>
+                        <text x="135" y="45" fill="#eab308" fontSize="7" fontWeight="bold">Y10 STARTER BARS</text>
+                      </svg>
+                    </div>
+
+                    {/* BASE TYPE B SECTION ELEVATION (HEAVIER) */}
+                    <div className="border border-zinc-800/60 rounded p-1 flex flex-col items-center justify-center relative bg-black/10">
+                      <span className="absolute top-1 left-2 font-mono text-[7px] text-cyan-400 font-bold">BASE TYPE B (HEAVY LOADS)</span>
+                      
+                      <svg width="170" height="150" viewBox="0 0 220 150" className="overflow-visible font-mono">
+                        {/* ground line indicator */}
+                        <line x1="10" y1="50" x2="210" y2="50" stroke="#854d0e" strokeWidth="1.5" strokeDasharray="3,2" />
+                        
+                        {/* sandcrete blinding concrete block */}
+                        <rect x="30" y="118" width="160" height="8" fill="none" stroke="#6b7280" strokeWidth="1" />
+
+                        {/* thicker concrete pad */}
+                        <path d="M 30 118 L 30 95 L 85 90 L 85 5 L 135 5 L 135 90 L 190 95 L 190 118 Z" fill="none" stroke={structuralLineColor} strokeWidth="2.2" />
+                        
+                        {/* bottom reinforcement grid mesh representation */}
+                        <line x1="40" y1="110" x2="180" y2="110" stroke="#ef4444" strokeWidth="2.5" />
+                        {/* hooks */}
+                        <line x1="40" y1="110" x2="40" y2="95" stroke="#ef4444" strokeWidth="2.5" />
+                        <line x1="180" y1="110" x2="180" y2="95" stroke="#ef4444" strokeWidth="2.5" />
+
+                        {/* dot rebar crosses */}
+                        <circle cx="55" cy="110" r="3" fill="#ef4444" />
+                        <circle cx="75" cy="110" r="3" fill="#ef4444" />
+                        <circle cx="95" cy="110" r="3" fill="#ef4444" />
+                        <circle cx="115" cy="110" r="3" fill="#ef4444" />
+                        <circle cx="135" cy="110" r="3" fill="#ef4444" />
+                        <circle cx="155" cy="110" r="3" fill="#ef4444" />
+                        <circle cx="165" cy="110" r="3" fill="#ef4444" />
+
+                        <text x="110" y="137" fill="#ef4444" fontSize="7.5" textAnchor="middle" fontWeight="bold">Y16 @ 150 B/W (B2)</text>
+                        <text x="140" y="45" fill="#eab308" fontSize="7" fontWeight="bold">Y12 STARTER LINKS</text>
+                      </svg>
+                    </div>
+                  </div>
+                </div>
+
+                {/* COLUMN CROSS SECTIONS SCHEDULE */}
+                <div className="col-span-6 border border-zinc-700/40 rounded p-2 flex flex-col bg-zinc-950/20 justify-between">
+                  <div className="font-bold text-[8.5px] text-amber-500 font-mono border-b border-dashed border-zinc-800 pb-1 mb-1 tracking-wider uppercase flex justify-between">
+                    <span>B. COLUMN PIERS SCHEDULE (CROSS SECTIONS)</span>
+                    <span className="text-[7.5px] text-emerald-500 font-normal">ALL PIER SPECIFICATIONS PRINTED LIVE</span>
+                  </div>
+
+                  <div className="flex-1 grid grid-cols-2 gap-2 overflow-y-auto max-h-[195px] pr-0.5">
+                    {groupedColumnsOnActiveLevel.length > 0 ? (
+                      groupedColumnsOnActiveLevel.map(g => (
+                        <ColumnGroupDrawing key={g.key} colGroup={g} isCad={isCad} structuralLineColor={structuralLineColor} />
+                      ))
+                    ) : (
+                      <div className="col-span-2 flex items-center justify-center p-4 border border-dashed border-zinc-800 rounded">
+                        <span className="text-zinc-500 font-mono text-[9px]">No foundation columns detected</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+              </div>
+            </div>
+          )}
+
+          {category === "STAIRCASE_DETAILS" && (
+            <div className="flex-1 flex flex-col justify-start text-left">
+              <div className="text-center mb-1">
+                <h3 className={`text-xs font-black uppercase tracking-wider ${isCad ? "text-cyan-400" : "text-blue-900"}`}>
+                  RC STAIRCASE DECK PROFILE, SECTIONS & LAYOUT ARBORS
+                </h3>
+              </div>
+
+              <div className="flex-1 grid grid-cols-2 gap-4">
+                {/* STAIRCASE HORIZONTAL PLAN LAYOUT */}
+                <div className="border border-zinc-700/40 rounded p-2 bg-zinc-950/10 flex flex-col">
+                  <div className="font-bold text-[8px] text-orange-400 font-mono mb-1 border-b border-[#2d2d2d] pb-0.5">
+                    A. STAIR SYSTEM WORK LAYOUT PLAN (1:25)
+                  </div>
+                  
+                  <div className="flex-1 flex items-center justify-center bg-black/10 rounded">
+                    <svg width="280" height="150" viewBox="0 0 280 150" className="overflow-visible font-mono">
+                      {/* concrete flight box margins */}
+                      <rect x="20" y="20" width="240" height="110" fill="none" stroke={structuralLineColor} strokeWidth="1.8" />
+                      
+                      {/* middle separator gap lines */}
+                      <rect x="20" y="70" width="180" height="10" fill="none" stroke={spacerLineColor} strokeWidth="1" />
+                      <text x="100" y="77" fill="#64748b" fontSize="6.5">STAIR WELL WELL GAP</text>
+
+                      {/* steps treads horizontal boundaries (10 lines representing 10 runs) */}
+                      {Array.from({ length: 9 }).map((_, i) => {
+                        const dx = 20 + (i + 1) * 18;
+                        return <line key={i} x1={dx} y1="20" x2={dx} y2="70" stroke={spacerLineColor} strokeWidth="0.8" />;
+                      })}
+                      {Array.from({ length: 9 }).map((_, i) => {
+                        const dx = 20 + (i + 1) * 18;
+                        return <line key={i} x1={dx} y1="80" x2={dx} y2="130" stroke={spacerLineColor} strokeWidth="0.8" />;
+                      })}
+
+                      {/* direction arrows showing UP */}
+                      <path d="M 30 45 L 180 45 L 175 42 M 180 45 L 175 48" fill="none" stroke="#38bdf8" strokeWidth="1.5" />
+                      <text x="40" y="40" fill="#38bdf8" fontSize="7" fontWeight="bold">UP 11 RISERS</text>
+
+                      {/* Landing beam markers */}
+                      <rect x="200" y="20" width="12" height="110" fill="none" stroke="#ef4444" strokeWidth="1" strokeDasharray="2,2" />
+                      <text x="206" y="15" fill="#ef4444" fontSize="6.5" textAnchor="middle">LANDING BEAM</text>
+                      
+                    </svg>
+                  </div>
+                </div>
+
+                {/* STAIRCASE PROFILE SECTION ELEVATION A-A */}
+                <div className="border border-zinc-700/40 rounded p-2 bg-zinc-950/10 flex flex-col">
+                  <div className="font-bold text-[8px] text-orange-400 font-mono mb-1 border-b border-[#2d2d2d] pb-0.5">
+                    B. DETAILED ELEVATION FLIGHT SECTION A-A (1:20)
+                  </div>
+
+                  <div className="flex-1 flex items-center justify-center bg-black/10 rounded">
+                    <svg width="280" height="150" viewBox="0 0 280 150" className="overflow-visible font-mono">
+                      {/* concrete stepped flights path outlines */}
+                      <path d="M 10 130 H 60 L 80 110 H 100 L 120 90 H 140 L 160 70 H 180 L 200 50 H 260 V 30 H 210 L 190 50 H 170 L 150 70 H 130 L 110 90 H 90 L 70 110 H 10 V 130 Z" fill="none" stroke={structuralLineColor} strokeWidth="1.8" />
+                      
+                      {/* rebar profiles tracing up steps */}
+                      <path d="M 10 122 H 63 L 183 42 H 255" fill="none" stroke="#ef4444" strokeWidth="2" />
+                      <path d="M 20 128 H 53 L 173 48 H 245" fill="none" stroke="#ec4899" strokeWidth="1.2" strokeDasharray="3,1" />
+
+                      {/* hooks and binders in landing floors */}
+                      <path d="M 15 130 V 110" stroke="#ef4444" strokeWidth="1.5" />
+                      <path d="M 255 42 V 65" stroke="#ef4444" strokeWidth="1.5" />
+
+                      {/* text markers */}
+                      <text x="135" y="105" fill="#ef4444" fontSize="7.5" fontWeight="black" textAnchor="middle" transform="rotate(-33, 135, 105)">
+                        Y12 @ 150 CRS (T1 & B1 WAIST SLAB)
+                      </text>
+                      <text x="210" y="130" fill="#22c55e" fontSize="6.5">WAIST THICKNESS = 150mm</text>
+                      <text x="80" y="25" fill="#a1a1aa" fontSize="6">TREADS (g) = 300mm / RISER (r) = 150mm</text>
+                    </svg>
+                  </div>
+                </div>
+
+              </div>
+            </div>
+          )}
+
+          {category === "FLOOR_LAYOUT" && (
+            <div className="flex-1 flex flex-col justify-start text-left">
+              <div className="text-center mb-1">
+                <h3 className={`text-xs font-black uppercase tracking-wider ${isCad ? "text-cyan-400" : "text-blue-900"}`}>
+                  {targetSheet.title || "FLOOR REINFORCEMENT GA LAYOUT"}
+                </h3>
+              </div>
+
+              <div className="flex-1 w-full bg-zinc-950/20 border border-zinc-800 rounded relative overflow-hidden">
+                <svg width="100%" height="100%" viewBox="0 0 800 400" className="overflow-visible font-mono">
+                  {/* Grid Lines */}
+                  {xGrids.map((gx) => (
+                    <g key={gx.id}>
+                      <line x1={scaleX(gx.coord)} y1="40" x2={scaleX(gx.coord)} y2="340" stroke={spacerLineColor} strokeWidth="0.8" strokeDasharray="3,3" />
+                      <circle cx={scaleX(gx.coord)} cy="30" r="10" fill={gridCircleFill} stroke={gridCircleStroke} strokeWidth="1" />
+                      <text x={scaleX(gx.coord)} y="33" textAnchor="middle" fontSize="8" fill={isCad ? "#38bdf8" : "#1e293b"} fontWeight="bold">{gx.label}</text>
+                    </g>
+                  ))}
+                  {yGrids.map((gy) => (
+                    <g key={gy.id}>
+                      <line x1="60" y1={scaleY(gy.coord)} x2="740" y2={scaleY(gy.coord)} stroke={spacerLineColor} strokeWidth="0.8" strokeDasharray="3,3" />
+                      <circle cx="750" cy={scaleY(gy.coord)} r="10" fill={gridCircleFill} stroke={gridCircleStroke} strokeWidth="1" />
+                      <text x="750" y={scaleY(gy.coord) + 3} textAnchor="middle" fontSize="8" fill={isCad ? "#38bdf8" : "#1e293b"} fontWeight="bold">{gy.label}</text>
+                    </g>
+                  ))}
+
+                  {/* Concrete Beam lanes lines layout */}
+                  {activeLevelBeams.map((bm) => {
+                    const startXG = xGrids.find(g => g.id === bm.startGridXId);
+                    const startYG = yGrids.find(g => g.id === bm.startGridYId);
+                    const endXG = xGrids.find(g => g.id === bm.endGridXId);
+                    const endYG = yGrids.find(g => g.id === bm.endGridYId);
+                    if (!startXG || !startYG || !endXG || !endYG) return null;
+
+                    const sx = scaleX(startXG.coord);
+                    const sy = scaleY(startYG.coord);
+                    const ex = scaleX(endXG.coord);
+                    const ey = scaleY(endYG.coord);
+
+                    return (
+                      <g key={`beam-ga-${bm.id}`}>
+                        <line x1={sx} y1={sy} x2={ex} y2={ey} stroke={structuralLineColor} strokeWidth="4" opacity="0.6" />
+                        <text x={(sx + ex) / 2} y={(sy + ey) / 2 - 4} fill={isCad ? "#34d399" : "#1e293b"} fontSize="7" textAnchor="middle" fontWeight="bold">
+                          {bm.name} ({bm.width}x{bm.depth})
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  {/* Slabs panel diagonal arrows with mesh reference annotations */}
+                  {activeLevelSlabs.map((sl, index) => {
+                    const slGx1 = xGrids.find(g => g.id === sl.gridX1Id);
+                    const slGx2 = xGrids.find(g => g.id === sl.gridX2Id);
+                    const slGy1 = yGrids.find(g => g.id === sl.gridY1Id);
+                    const slGy2 = yGrids.find(g => g.id === sl.gridY2Id);
+                    if (!slGx1 || !slGx2 || !slGy1 || !slGy2) return null;
+
+                    const sx1 = scaleX(slGx1.coord);
+                    const sx2 = scaleX(slGx2.coord);
+                    const sy1 = scaleY(slGy1.coord);
+                    const sy2 = scaleY(slGy2.coord);
+
+                    const cx = (sx1 + sx2) / 2;
+                    const cy = (sy1 + sy2) / 2;
+
+                    const designSlabResult = getCachedSlabResult(sl.id);
+
+                    return (
+                      <g key={`slab-layout-${sl.id}`} opacity="0.8">
+                        {/* diagonal cross wires pointers */}
+                        <line x1={sx1 + 15} y1={sy1 + 15} x2={sx2 - 15} y2={sy2 - 15} stroke="#ef4444" strokeWidth="0.8" strokeDasharray="3,3" />
+                        <line x1={sx2 - 15} y1={sy1 + 15} x2={sx1 + 15} y2={sy2 - 15} stroke="#ef4444" strokeWidth="0.8" strokeDasharray="3,3" />
+                        
+                        <rect x={cx - 50} y={cy - 12} width="100" height="24" fill={isCad ? "#090d16" : "#FFFFFF"} stroke="#ef4444" strokeWidth="0.5" rx="3" />
+                        <text x={cx} y={cy - 2} fill="#ef4444" fontSize="7.5" textAnchor="middle" fontWeight="bold">
+                          150mm H-F SLAB
+                        </text>
+                        <text x={cx} y={cy + 7} fill={isCad ? "#34d399" : "#16a34a"} fontSize="6.5" textAnchor="middle" fontWeight="black">
+                          {designSlabResult?.provBottomRebar || 'Y12 @ 150 CRS T&B'}
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  {/* Columns pillars boxes representations */}
+                  {activeLevelCols.map((col) => {
+                    const gx = xGrids.find(g => g.id === col.gridXId);
+                    const gy = yGrids.find(g => g.id === col.gridYId);
+                    if (!gx || !gy) return null;
+
+                    const cx = scaleX(gx.coord);
+                    const cy = scaleY(gy.coord);
+
+                    return (
+                      <g key={`col-ga-${col.id}`}>
+                        <rect x={cx - 6} y={cy - 6} width="12" height="12" fill="#ef4444" stroke={structuralLineColor} strokeWidth="1" />
+                        <text x={cx} y={cy + 13} fill="#94a3b8" fontSize="5.5" textAnchor="middle" fontWeight="bold">
+                          {col.name || 'CT1'}
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                </svg>
+                <span className="absolute bottom-2 left-3 font-mono text-[7px] text-gray-500 bg-black/40 px-2 py-0.5 rounded">
+                  CAD SCALE: 1:50 METRIC PROJECTIONS
+                </span>
+              </div>
+            </div>
+          )}
+
+          {category === "BEAM_DETAILS_FLOOR" && (
+            <div className="flex-1 flex flex-col justify-start text-left">
+              <div className="text-center mb-1">
+                <h3 className={`text-xs font-black uppercase tracking-wider ${isCad ? "text-cyan-400" : "text-blue-900"}`}>
+                  {targetSheet.title || "BEAM REINFORCEMENT LONGITUDINAL DETAILS"}
+                </h3>
+              </div>
+
+              {/* STACKED LIST OF ALL ACTIVE LEVEL BEAM GROUPS */}
+              <div className="flex-1 border border-zinc-700/40 rounded p-2 flex flex-col bg-zinc-950/10 justify-between overflow-hidden">
+                <div className="font-bold text-[8.5px] text-amber-500 font-mono border-b border-dashed border-zinc-800 pb-1 mb-1 uppercase flex justify-between shrink-0">
+                  <span>SPECIFICATION ELEVATION PROFILES (SCALE 1:20)</span>
+                  <span className="text-[7.5px] text-emerald-500 font-normal">DESIGN CODE BS 8110 Compliance checked OK</span>
+                </div>
+
+                <div className="flex-1 overflow-y-auto max-h-[220px] pr-0.5 space-y-2">
+                  {groupedBeamsOnActiveLevel.length > 0 ? (
+                    groupedBeamsOnActiveLevel.map(group => (
+                      <BeamGroupDrawing 
+                        key={group.key} 
+                        group={group} 
+                        isCad={isCad} 
+                        structuralLineColor={structuralLineColor} 
+                        spacerLineColor={spacerLineColor} 
+                      />
+                    ))
+                  ) : (
+                    <div className="flex items-center justify-center p-8 border border-dashed border-zinc-800 rounded">
+                      <span className="text-zinc-500 font-mono text-[9px]">No beams defined on this level</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {category === "ROOF_BEAM_LAYOUT" && (
+            <div className="flex-1 flex flex-col justify-start text-left">
+              <div className="text-center mb-1">
+                <h3 className={`text-xs font-black uppercase tracking-wider ${isCad ? "text-cyan-400" : "text-blue-900"}`}>
+                  ROOF GA LAYOUT WITH TENSION TIE-RING BEAMS
+                </h3>
+              </div>
+
+              <div className="flex-1 w-full bg-zinc-950/20 border border-zinc-800 rounded relative overflow-hidden">
+                <svg width="100%" height="100%" viewBox="0 0 800 400" className="overflow-visible font-mono">
+                  {/* Grid Lines */}
+                  {xGrids.map((gx) => (
+                    <g key={gx.id}>
+                      <line x1={scaleX(gx.coord)} y1="40" x2={scaleX(gx.coord)} y2="340" stroke={spacerLineColor} strokeWidth="0.8" strokeDasharray="3,3" opacity="0.8" />
+                      <circle cx={scaleX(gx.coord)} cy="30" r="10" fill={gridCircleFill} stroke={gridCircleStroke} strokeWidth="1" />
+                      <text x={scaleX(gx.coord)} y="33" textAnchor="middle" fontSize="8" fill={isCad ? "#38bdf8" : "#1e293b"} fontWeight="bold">{gx.label}</text>
+                    </g>
+                  ))}
+                  {yGrids.map((gy) => (
+                    <g key={gy.id}>
+                      <line x1="60" y1={scaleY(gy.coord)} x2="740" y2={scaleY(gy.coord)} stroke={spacerLineColor} strokeWidth="0.8" strokeDasharray="3,3" opacity="0.8" />
+                      <circle cx="750" cy={scaleY(gy.coord)} r="10" fill={gridCircleFill} stroke={gridCircleStroke} strokeWidth="1" />
+                      <text x="750" y={scaleY(gy.coord) + 3} textAnchor="middle" fontSize="8" fill={isCad ? "#38bdf8" : "#1e293b"} fontWeight="bold">{gy.label}</text>
+                    </g>
+                  ))}
+
+                  {/* Ring beams continuous network layout */}
+                  {project.beams.filter(b => getBeamLevelId(b) === roofLevel.id).map((bm) => {
+                    const startXG = xGrids.find(g => g.id === bm.startGridXId);
+                    const startYG = yGrids.find(g => g.id === bm.startGridYId);
+                    const endXG = xGrids.find(g => g.id === bm.endGridXId);
+                    const endYG = yGrids.find(g => g.id === bm.endGridYId);
+                    if (!startXG || !startYG || !endXG || !endYG) return null;
+
+                    const sx = scaleX(startXG.coord);
+                    const sy = scaleY(startYG.coord);
+                    const ex = scaleX(endXG.coord);
+                    const ey = scaleY(endYG.coord);
+
+                    return (
+                      <g key={`roof-beam-ga-${bm.id}`}>
+                        <line x1={sx} y1={sy} x2={ex} y2={ey} stroke={isCad ? "#38bdf8" : "#1d4ed8"} strokeWidth="4" />
+                        <text x={(sx + ex) / 2} y={(sy + ey) / 2 - 5} fill={isCad ? "#38bdf8" : "#1d4ed8"} fontSize="7" textAnchor="middle" fontWeight="bold">
+                          {bm.name} (RING BEAM)
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  {/* Support concrete columns columns */}
+                  {project.columns.filter(c => getColLevelId(c) === roofLevel.id).map((col) => {
+                    const gx = xGrids.find(g => g.id === col.gridXId);
+                    const gy = yGrids.find(g => g.id === col.gridYId);
+                    if (!gx || !gy) return null;
+
+                    const cx = scaleX(gx.coord);
+                    const cy = scaleY(gy.coord);
+
+                    return (
+                      <g key={`roof-col-${col.id}`}>
+                        <rect x={cx - 5} y={cy - 5} width="10" height="10" fill="#ef4444" stroke={isCad ? "#38bdf8" : "#1e293b"} strokeWidth="1" />
+                        <text x={cx} y={cy + 13} fill="#a1a1aa" fontSize="5.5" textAnchor="middle" fontWeight="bold">
+                          {col.name || 'CT1'}
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  <g transform="translate(300, 150)" opacity="0.6">
+                    <rect x="0" y="0" width="200" height="40" fill={isCad ? "#0e1a2d" : "#f1f5f9"} stroke={spacerLineColor} strokeWidth="1" rx="4" />
+                    <text x="100" y="18" fill={isCad ? "#00ffff" : "#1d4ed8"} fontSize="7.5" textAnchor="middle" fontWeight="bold">
+                      TIMBER TRUSS ROOF FRAMESTRAPS
+                    </text>
+                    <text x="100" y="32" fill="#ef4444" fontSize="6.5" textAnchor="middle">
+                      WALLPLATED ACCORDING TO ROOF PLANS
+                    </text>
+                  </g>
+                </svg>
+              </div>
+            </div>
+          )}
+
+          {category === "ROOF_BEAM_REINFORCEMENT_DETAILS" && (
+            <div className="flex-1 flex flex-col justify-start text-left">
+              <div className="text-center mb-1">
+                <h3 className={`text-xs font-black uppercase tracking-wider ${isCad ? "text-cyan-400" : "text-blue-900"}`}>
+                  ROOF RING BEAMS LONGITUDINAL REBAR PROFILES
+                </h3>
+              </div>
+
+              {/* LIST OF ROOF RING BEAM GROUPS */}
+              <div className="flex-1 border border-zinc-700/40 rounded p-2 flex flex-col bg-zinc-950/10 justify-between overflow-hidden">
+                <div className="font-bold text-[8.5px] text-amber-500 font-mono border-b border-dashed border-zinc-800 pb-1 mb-1 tracking-wider uppercase flex justify-between shrink-0">
+                  <span>STANDARD COMPRESSION RING BEAMS SHAPES (SCALE 1:20)</span>
+                  <span>DESIGN RULES : BS 8110 COMPLIANT</span>
+                </div>
+
+                <div className="flex-1 overflow-y-auto max-h-[220px] pr-0.5 space-y-2">
+                  {groupedBeamsOnActiveLevel.length > 0 ? (
+                    groupedBeamsOnActiveLevel.map(group => (
+                      <BeamGroupDrawing 
+                        key={group.key} 
+                        group={group} 
+                        isCad={isCad} 
+                        structuralLineColor={structuralLineColor} 
+                        spacerLineColor={spacerLineColor} 
+                      />
+                    ))
+                  ) : (
+                    <div className="flex items-center justify-center p-8 border border-dashed border-zinc-800 rounded">
+                      <span className="text-zinc-500 font-mono text-[9px]">No roof ring beams defined</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Standard running client title block footer for every page except Cover */}
+          {!isCover && renderCADTitleBlock(targetSheet.title, targetSheet.no, true)}
 
         </div>
       </div>
+    );
+  };
+
+  return (
+    <div className="w-full flex flex-col gap-6" id="detailing_viewer_root">
+      
+      {/* PROFESSIONAL CAD CONTROLS HEADER */}
+      <div className="bg-[#252526] p-4 rounded-xl border border-zinc-800 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-lg select-none no-print">
+        
+        {/* Compiler Sync Status Panel */}
+        <div className="flex items-center gap-3">
+          <div className="p-2 bg-zinc-900 rounded-lg border border-zinc-850 flex items-center justify-center shrink-0">
+            <Activity className="w-5 h-5 text-cyan-400" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h3 className="text-xs font-black tracking-wider uppercase text-zinc-100 font-mono">
+                BS 8110 DETAILED RENDERING ENGINE
+              </h3>
+              {isOutOfSync ? (
+                <span className="px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-[8.5px] font-bold text-amber-500 animate-pulse font-mono">
+                  ⚠️ OUT OF SYNC
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[8.5px] font-bold text-emerald-500 font-mono flex items-center gap-1">
+                  <CheckCircle className="w-3 h-3" /> SYNCHRONIZED
+                </span>
+              )}
+            </div>
+            <p className="text-[10px] text-zinc-400 font-mono mt-0.5">
+              {isOutOfSync 
+                ? "Engineering parameters changed. Sync required to calculate reinforcing details." 
+                : `Verified complete: ${project.columns.length} pillars, ${project.beams.length} beams designed. Costings up-to-date.`
+              }
+            </p>
+          </div>
+        </div>
+
+        {/* Action Button Set */}
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          
+          {/* Synchronize Button */}
+          <button
+            onClick={() => runStructuralCompiler(false)}
+            disabled={compilerLoading}
+            className={`px-3 py-1.5 rounded text-xs font-mono font-black flex items-center gap-1.5 transition-all w-full sm:w-auto justify-center cursor-pointer border ${
+              isOutOfSync
+                ? "bg-gradient-to-r from-amber-600 to-yellow-600 hover:from-amber-500 hover:to-yellow-500 text-white border-yellow-500/50"
+                : "bg-zinc-800 hover:bg-zinc-750 text-zinc-300 border-zinc-700"
+            }`}
+            title="Design and sync all columns, beams and slabs with single action click"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${compilerLoading ? 'animate-spin' : ''}`} />
+            {compilerLoading ? "SYNCING..." : "⚡ SYNC DETAILED PLANS"}
+          </button>
+
+          {/* Toggle plotter mode background */}
+          <div className="bg-zinc-900 border border-zinc-800 px-1 py-1 rounded flex items-center gap-1 w-full sm:w-auto justify-center">
+            <button
+              onClick={() => setCadBackground("paper")}
+              className={`px-2.5 py-1 rounded text-[9.5px] font-mono font-bold transition-all cursor-pointer ${
+                cadBackground === "paper" 
+                  ? "bg-[#252526] text-white shadow" 
+                  : "text-zinc-500 hover:text-zinc-300"
+              }`}
+            >
+              📄 PAPER PLOT
+            </button>
+            <button
+              onClick={() => setCadBackground("cad")}
+              className={`px-2.5 py-1 rounded text-[9.5px] font-mono font-bold transition-all cursor-pointer ${
+                cadBackground === "cad" 
+                  ? "bg-[#252526] text-cyan-400 shadow border border-cyan-800/30" 
+                  : "text-zinc-500 hover:text-zinc-300"
+              }`}
+            >
+              🌌 CAD BLUE
+            </button>
+          </div>
+
+          {/* Master Booklet Print Button */}
+          <button
+            onClick={handlePrint}
+            className="px-3.5 py-1.5 bg-sky-600 hover:bg-sky-500 text-white border border-sky-500/40 rounded text-xs font-mono font-black shadow transition-all flex items-center justify-center gap-1.5 w-full sm:w-auto cursor-pointer"
+            title="Download/Print full landscape drawing bundle booklet compiled PDF"
+          >
+            <Printer className="w-3.5 h-3.5" /> PRINT BOOKLET
+          </button>
+
+        </div>
+
+      </div>
+
+      {/* QUICK SUMMARY OF COMPILED COMPLIANCE STANDARDS PERMUTATIONS */}
+      <div className="bg-zinc-950/20 border border-zinc-800/60 p-3 rounded-lg flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 no-print select-text">
+        <div className="flex gap-2 items-center text-[10.5px] font-mono text-stone-300">
+          <Info className="w-4 h-4 text-sky-400 shrink-0" />
+          <span>
+            <strong>BS 8110 CAD Portfolio Compilation: </strong> 
+            This binder automatically maintains a master list of sheets: 
+            Cover, General notes, Foundation layout, Base types details, Stairs layout, individual floor plans & longitudinal profiles.
+          </span>
+        </div>
+        <div className="bg-zinc-900 px-2 py-1 rounded border border-zinc-850 font-mono text-[9px] text-zinc-400 shrink-0 select-none">
+          <span>Project Cache Size: <strong>{(JSON.stringify(compiledData || {}).length / 1024).toFixed(1)} KB</strong></span>
+        </div>
+      </div>
+
+      {/* DETAILED ACTIVE COMPONENT WINDOW ON SCREEN PREVIEW (NO MEDDLING ON PRINT) */}
+      <div className="print:hidden w-full flex flex-col items-center bg-zinc-900 border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-xl relative min-h-[500px]">
+        
+        {/* Navigation arrow buttons overlay on screen limits */}
+        <div className="absolute top-1/2 left-2 shrink-0 -translate-y-1/2 z-10">
+          <button
+            onClick={() => setActiveSheetIndex(prev => Math.max(1, prev - 1))}
+            disabled={activeSheetIndex === 1}
+            className={`p-2.5 rounded-full bg-slate-950/75 border border-zinc-800 text-slate-400 hover:text-white transition-all ${
+              activeSheetIndex === 1 ? "opacity-30 cursor-not-allowed" : "hover:bg-slate-800 active:scale-90 cursor-pointer"
+            }`}
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="absolute top-1/2 right-2 shrink-0 -translate-y-1/2 z-10">
+          <button
+            onClick={() => setActiveSheetIndex(prev => Math.min(sheets.length, prev + 1))}
+            disabled={activeSheetIndex === sheets.length}
+            className={`p-2.5 rounded-full bg-slate-950/75 border border-zinc-800 text-slate-400 hover:text-white transition-all ${
+              activeSheetIndex === sheets.length ? "opacity-30 cursor-not-allowed" : "hover:bg-slate-800 active:scale-90 cursor-pointer"
+            }`}
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Display Title Info Badge */}
+        <div className="mb-4 text-center select-none">
+          <span className="px-2.5 py-1 bg-yellow-500/10 border border-yellow-500/30 rounded-full text-[9px] font-mono leading-none text-yellow-500 uppercase font-black">
+            🔴 Active Drawing Viewer Window - Sheet {sheets.find(s => s.sn === activeSheetIndex)?.no} of {sheets.length}
+          </span>
+          <h4 className="text-sm font-extrabold font-mono text-stone-200 mt-1.5 uppercase tracking-wider">
+            {sheets.find(s => s.sn === activeSheetIndex)?.title}
+          </h4>
+        </div>
+
+        {/* Sheet workspace drawer */}
+        <div className="w-full flex justify-center max-w-full overflow-x-auto p-1 py-1.5 scrollbar-thin">
+          <div className="w-[880px] max-w-full shrink-0">
+            {drawRequiredSheet(activeSheetIndex, false)}
+          </div>
+        </div>
+      </div>
+
+      {/* PRINT-ONLY COMPILATION BOOKLET PORT (TOTALLY HIDDEN ON STANDARD SCREEN VIEWPORT, VISIBLE ONLY FOR PRINT) */}
+      <div className="hidden print:block w-full text-black bg-white">
+        {sheets.map((sh, idx) => (
+          <div 
+            key={`print-bundle-sh-${sh.sn}`}
+            className="print-page-break flex flex-col items-center justify-center p-0"
+            style={{ 
+              pageBreakAfter: idx === sheets.length - 1 ? "avoid" : "always",
+              breakAfter: idx === sheets.length - 1 ? "auto" : "page",
+              width: "297mm",  // Standard landscape paper dimensions
+              height: "210mm",
+              overflow: "hidden"
+            }}
+          >
+            <div className="w-[1000px] max-w-full shrink-0">
+              {drawRequiredSheet(sh.sn, true)}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* PERFECT PRINT CSS RULES FOR LANDSCAPE PAPER ALIGNMENTS */}
+      <style>{`
+        @media print {
+          body, html {
+            background-color: #FFFFFF !important;
+            color: #000000 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            width: 297mm !important;
+            height: 210mm !important;
+          }
+          #app, #core-layout, header, footer, #detailing_viewer_root .no-print, .print\\:hidden, select, button, svg .no-print, nav {
+            display: none !important;
+          }
+          #detailing_viewer_root {
+            padding: 0 !important;
+            margin: 0 !important;
+            background: #FFFFFF !important;
+          }
+          #detailing_viewer_root .hidden.print\\:block {
+            display: block !important;
+          }
+          @page {
+            size: A4 landscape;
+            margin: 4mm 4mm 4mm 4mm;
+          }
+          .print-page-break {
+            display: flex !important;
+            page-break-after: always !important;
+            break-after: page !important;
+            width: 100% !important;
+            height: 100% !important;
+            align-items: center !important;
+            justify-content: center !important;
+            box-sizing: border-box !important;
+          }
+        }
+      `}</style>
+
     </div>
   );
 }
