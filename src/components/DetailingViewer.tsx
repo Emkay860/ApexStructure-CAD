@@ -176,7 +176,7 @@ function BeamGroupDrawing({ group, isCad, structuralLineColor, spacerLineColor }
   const linkColor = "#eab308";
 
   return (
-    <div className={`border ${isCad ? "border-zinc-800 bg-zinc-950/25" : "border-slate-200 bg-slate-50/50"} rounded-lg p-1.5 flex flex-col justify-between my-1`}>
+    <div className={`border ${isCad ? "border-zinc-800 bg-zinc-950/25" : "border-slate-200 bg-slate-50/50"} rounded-lg p-2.5 flex flex-col justify-between my-2 shadow-sm flex-1`}>
       <div className="flex justify-between items-center border-b border-dashed border-zinc-700/30 pb-1 mb-1 font-mono text-[8px] leading-none shrink-0">
         <div className="flex items-center gap-1.5 flex-wrap">
           <span className="px-1 py-0.5 bg-amber-500/10 text-amber-500 border border-amber-500/20 rounded font-bold uppercase select-all">
@@ -193,7 +193,7 @@ function BeamGroupDrawing({ group, isCad, structuralLineColor, spacerLineColor }
 
       <div className="flex-1 flex justify-center bg-black/10 rounded overflow-hidden py-1">
         {isContinuous ? (
-          <svg width="710" height="90" viewBox="0 0 740 100" className="overflow-visible font-mono">
+          <svg width="710" height="125" viewBox="0 0 740 100" className="overflow-visible font-mono">
             <rect x="50" y="25" width="640" height="36" fill="none" stroke={structuralLineColor} strokeWidth="2" />
             <rect x="35" y="15" width="15" height="65" fill="#a1a1aa" opacity="0.3" />
             <rect x="360" y="15" width="20" height="65" fill="#a1a1aa" opacity="0.3" />
@@ -232,7 +232,7 @@ function BeamGroupDrawing({ group, isCad, structuralLineColor, spacerLineColor }
             <text x="630" y="86" fill={linkColor} fontSize="6" textAnchor="middle" fontWeight="bold">Y10 @ 100 CRS (DENSE)</text>
           </svg>
         ) : (
-          <svg width="710" height="90" viewBox="0 0 740 100" className="overflow-visible font-mono">
+          <svg width="710" height="125" viewBox="0 0 740 100" className="overflow-visible font-mono">
             <rect x="120" y="25" width="500" height="36" fill="none" stroke={structuralLineColor} strokeWidth="2" />
             <rect x="105" y="15" width="15" height="65" fill="#a1a1aa" opacity="0.3" />
             <rect x="620" y="15" width="15" height="65" fill="#a1a1aa" opacity="0.3" />
@@ -1338,7 +1338,7 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
                   <span className="text-[7.5px] text-emerald-500 font-normal">DESIGN CODE BS 8110 Compliance checked OK</span>
                 </div>
 
-                <div className="flex-1 overflow-y-auto max-h-[220px] pr-0.5 space-y-2">
+                <div className="flex-1 overflow-y-auto max-h-[440px] pr-0.5 space-y-4">
                   {beamsSlice.length > 0 ? (
                     beamsSlice.map(group => (
                       <BeamGroupDrawing 
@@ -1456,7 +1456,7 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
                   <span>DESIGN RULES : BS 8110 COMPLIANT</span>
                 </div>
 
-                <div className="flex-1 overflow-y-auto max-h-[220px] pr-0.5 space-y-2">
+                <div className="flex-1 overflow-y-auto max-h-[440px] pr-0.5 space-y-4">
                   {beamsSlice.length > 0 ? (
                     beamsSlice.map(group => (
                       <BeamGroupDrawing 
