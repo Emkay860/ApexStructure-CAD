@@ -119,45 +119,82 @@ const getBeamContinuousSpans = (beam: Beam, levelBeams: Beam[]): Beam[] => {
 
 const groupLevelBeams = (levelBeams: Beam[], _allBeams: Beam[], beamsCache: Record<string, any>): GroupedBeams[] => {
   const groupsMap = new Map<string, GroupedBeams>();
+  const processedBeams = new Set<string>();
+  const continuousLines: Beam[][] = [];
 
-  levelBeams.forEach(b => {
-    const result = beamsCache[b.id] || {};
-    const width = b.width;
-    const depth = b.depth;
-    const spanLength = Math.round(b.spanLength * 10) / 10;
-    const provMid = result.provSteelAreaMidSpan || "3Y16";
-    const provSupp = result.provSteelAreaSupport || "2Y16 + 2Y12";
-    const links = result.linkDetails || "Y10 @ 200 mm c/c";
+  // Sort beams to ensure consistent ordering when clustering
+  const sortedBeams = [...levelBeams].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+
+  sortedBeams.forEach(b => {
+    if (!processedBeams.has(b.id)) {
+      const spans = getBeamContinuousSpans(b, levelBeams);
+      // Sort spans end-to-end to draw them in sequence (left to right, or bottom to top)
+      spans.sort((s1, s2) => s1.name.localeCompare(s2.name, undefined, { numeric: true }));
+      
+      spans.forEach(s => processedBeams.add(s.id));
+      continuousLines.push(spans);
+    }
+  });
+
+  continuousLines.forEach(spans => {
+    const firstSpan = spans[0];
+    const width = firstSpan.width;
+    const depth = firstSpan.depth;
     
-    const continuousSpans = getBeamContinuousSpans(b, levelBeams);
-    const spansCount = Math.max(1, continuousSpans.length);
+    // Average span length across the continuous beam's spans
+    const totalSpanLength = spans.reduce((sum, s) => sum + s.spanLength, 0);
+    const avgSpanLength = totalSpanLength / spans.length;
+    const spansCount = spans.length;
     const continuous = spansCount > 1;
-    const key = `${width}_${depth}_${spanLength}_${provMid}_${provSupp}_${links}_${spansCount}`;
+
+    // Collate properties from all constituent spans
+    const provMidList = spans.map(s => beamsCache[s.id]?.provSteelAreaMidSpan || "3Y16");
+    const provSuppList = spans.map(s => beamsCache[s.id]?.provSteelAreaSupport || "2Y16 + 2Y12");
+    const linksList = spans.map(s => beamsCache[s.id]?.linkDetails || "Y10 @ 200 mm c/c");
+
+    const provMid = provMidList[0];
+    const provSupp = provSuppList[0];
+    const links = linksList[0];
+
+    // Compute metrics as max/sums of constituent spans
+    const maxWallLoad = Math.max(...spans.map(s => beamsCache[s.id]?.wallLoad || 0));
+    const maxBendingMoment = Math.max(...spans.map(s => beamsCache[s.id]?.maxBendingMoment || 0));
+    const maxReqSteelArea = Math.max(...spans.map(s => beamsCache[s.id]?.reqSteelAreaMain || 0));
+    const maxShearForce = Math.max(...spans.map(s => beamsCache[s.id]?.maxShearForce || 0));
+    const totalRebarWeight = spans.reduce((sum, s) => sum + (beamsCache[s.id]?.rebarWeightKg || 0), 0);
+
+    const lineNames = spans.map(s => s.name).join(" - ");
+
+    // We round the average span length to group similar configurations
+    const roundedLengthKey = Math.round(avgSpanLength * 10) / 10;
+    const key = `${width}_${depth}_${spansCount}_${roundedLengthKey}_${provMid}_${provSupp}_${links}`;
 
     if (groupsMap.has(key)) {
       const g = groupsMap.get(key)!;
-      g.beams.push(b);
-      if (!g.beams.some(bExisting => bExisting.name === b.name)) {
-        g.namesList += `, ${b.name}`;
+      g.beams.push(...spans);
+      if (!g.namesList.includes(lineNames)) {
+        g.namesList += `, ${lineNames}`;
       }
+      // Re-aggregate metrics for the group
+      g.rebarWeightKg += totalRebarWeight;
     } else {
       groupsMap.set(key, {
         key,
-        beams: [b],
-        namesList: b.name,
+        beams: [...spans],
+        namesList: lineNames,
         width,
         depth,
-        spanLength: b.spanLength,
+        spanLength: avgSpanLength,
         isContinuous: continuous,
         spansCount,
         provSteelAreaMidSpan: provMid,
         provSteelAreaSupport: provSupp,
         linkDetails: links,
-        wallLoad: result.wallLoad || 0,
-        maxBendingMoment: result.maxBendingMoment || 0,
-        reqSteelAreaMain: result.reqSteelAreaMain || 0,
-        maxShearForce: result.maxShearForce || 0,
-        rebarWeightKg: result.rebarWeightKg || 0,
+        wallLoad: maxWallLoad,
+        maxBendingMoment: maxBendingMoment,
+        reqSteelAreaMain: maxReqSteelArea,
+        maxShearForce: maxShearForce,
+        rebarWeightKg: totalRebarWeight,
       });
     }
   });
@@ -225,6 +262,16 @@ function BeamGroupDrawing({ group, isCad, structuralLineColor, spacerLineColor }
   const beamEndX = N === 1 ? 620 : 690;
   const beamWidth = beamEndX - beamStartX;
 
+  // Dynamically scale visual beam depth (450mm maps to 36px baseline height)
+  const beamDrawDepth = Math.max(25, Math.min(60, (group.depth / 450) * 36));
+  const beamTopY = 25;
+  const beamBottomY = beamTopY + beamDrawDepth;
+
+  const rebarTopY = beamTopY + 5;
+  const rebarTopHookY = rebarTopY + 12;
+  const rebarBottomY = beamBottomY - 5;
+  const rebarBottomHookY = rebarBottomY - 12;
+
   return (
     <div className={`border ${isCad ? "border-zinc-800 bg-zinc-950/25" : "border-slate-200 bg-slate-50/50"} rounded-lg p-2.5 flex flex-col justify-between my-2 shadow-sm flex-1`}>
       <div className="flex justify-between items-center border-b border-dashed border-zinc-700/30 pb-1 mb-1 font-mono text-[8px] leading-none shrink-0">
@@ -242,17 +289,17 @@ function BeamGroupDrawing({ group, isCad, structuralLineColor, spacerLineColor }
       </div>
 
       <div className="flex-1 flex justify-center bg-black/10 rounded overflow-hidden py-1">
-        <svg width="710" height="125" viewBox="0 0 740 100" className="overflow-visible font-mono">
+        <svg width="710" height="125" viewBox="0 0 740 120" className="overflow-visible font-mono">
           {/* Main concrete beam outer profile */}
-          <rect x={beamStartX} y="25" width={beamWidth} height="36" fill="none" stroke={structuralLineColor} strokeWidth="2" />
+          <rect x={beamStartX} y={beamTopY} width={beamWidth} height={beamDrawDepth} fill="none" stroke={structuralLineColor} strokeWidth="2" />
 
           {/* Dynamic Column/Pillars Supports */}
           {Array.from({ length: N + 1 }).map((_, i) => {
             const x_i = beamStartX + i * (beamWidth / N);
             return (
               <g key={`col-sup-${i}`}>
-                <rect x={x_i - 7.5} y="15" width="15" height="65" fill="#a1a1aa" opacity="0.3" />
-                <text x={x_i} y="75" fill="#a1a1aa" fontSize="6" textAnchor="middle" className="font-extrabold">
+                <rect x={x_i - 7.5} y="15" width="15" height={beamBottomY + 20 - 15} fill="#a1a1aa" opacity="0.3" />
+                <text x={x_i} y={beamBottomY + 15} fill="#a1a1aa" fontSize="6" textAnchor="middle" className="font-extrabold">
                   {N === 1 ? (i === 0 ? "COL A" : "COL B") : `COL ${i + 1}`}
                 </text>
               </g>
@@ -260,18 +307,18 @@ function BeamGroupDrawing({ group, isCad, structuralLineColor, spacerLineColor }
           })}
 
           {/* Top continuous reinforcement hangers */}
-          <line x1={beamStartX - 25} y1="30" x2={beamEndX + 25} y2="30" stroke={rebarMainColor} strokeWidth="1.6" />
-          <line x1={beamStartX - 25} y1="30" x2={beamStartX - 25} y2="42" stroke={rebarMainColor} strokeWidth="1.6" />
-          <line x1={beamEndX + 25} y1="30" x2={beamEndX + 25} y2="42" stroke={rebarMainColor} strokeWidth="1.6" />
-          <text x={(beamStartX + beamEndX) / 2} y="22" fill={rebarMainColor} fontSize="7" fontWeight="bold" textAnchor="middle">
+          <line x1={beamStartX - 25} y1={rebarTopY} x2={beamEndX + 25} y2={rebarTopY} stroke={rebarMainColor} strokeWidth="1.6" />
+          <line x1={beamStartX - 25} y1={rebarTopY} x2={beamStartX - 25} y2={rebarTopHookY} stroke={rebarMainColor} strokeWidth="1.6" />
+          <line x1={beamEndX + 25} y1={rebarTopY} x2={beamEndX + 25} y2={rebarTopHookY} stroke={rebarMainColor} strokeWidth="1.6" />
+          <text x={(beamStartX + beamEndX) / 2} y={rebarTopY - 8} fill={rebarMainColor} fontSize="7" fontWeight="bold" textAnchor="middle">
             2Y12 (TOP CONTINUOUS HANGERS WITH L-HOOKS)
           </text>
 
           {/* Bottom main tension reinforcement hooked bars */}
-          <line x1={beamStartX} y1="56" x2={beamEndX} y2="56" stroke={rebarMainColor} strokeWidth="2.5" />
-          <line x1={beamStartX} y1="56" x2={beamStartX} y2="44" stroke={rebarMainColor} strokeWidth="2.5" />
-          <line x1={beamEndX} y1="56" x2={beamEndX} y2="44" stroke={rebarMainColor} strokeWidth="2.5" />
-          <text x={(beamStartX + beamEndX) / 2} y="65" fill={rebarMainColor} fontSize="7" fontWeight="black" textAnchor="middle">
+          <line x1={beamStartX} y1={rebarBottomY} x2={beamEndX} y2={rebarBottomY} stroke={rebarMainColor} strokeWidth="2.5" />
+          <line x1={beamStartX} y1={rebarBottomY} x2={beamStartX} y2={rebarBottomHookY} stroke={rebarMainColor} strokeWidth="2.5" />
+          <line x1={beamEndX} y1={rebarBottomY} x2={beamEndX} y2={rebarBottomHookY} stroke={rebarMainColor} strokeWidth="2.5" />
+          <text x={(beamStartX + beamEndX) / 2} y={rebarBottomY + 9} fill={rebarMainColor} fontSize="7" fontWeight="black" textAnchor="middle">
             {group.provSteelAreaMidSpan} TENSION REBARS (BOTTOM HOOKED)
           </text>
 
@@ -285,17 +332,17 @@ function BeamGroupDrawing({ group, isCad, structuralLineColor, spacerLineColor }
                 {/* Left dense zones */}
                 {Array.from({ length: 6 }).map((_, idx) => {
                   const dx = spanL + 4 + idx * (spanW * 0.18 / 5);
-                  return <line key={`cbd-l-${s}-${idx}`} x1={dx} y1="30" x2={dx} y2="56" stroke={linkColor} strokeWidth="0.8" />;
+                  return <line key={`cbd-l-${s}-${idx}`} x1={dx} y1={rebarTopY} x2={dx} y2={rebarBottomY} stroke={linkColor} strokeWidth="0.8" />;
                 })}
                 {/* Middle sparse zones */}
                 {Array.from({ length: 9 }).map((_, idx) => {
                   const dx = spanL + spanW * 0.22 + idx * (spanW * 0.56 / 8);
-                  return <line key={`cbd-m-${s}-${idx}`} x1={dx} y1="30" x2={dx} y2="56" stroke={linkColor} strokeWidth="0.5" opacity="0.65" />;
+                  return <line key={`cbd-m-${s}-${idx}`} x1={dx} y1={rebarTopY} x2={dx} y2={rebarBottomY} stroke={linkColor} strokeWidth="0.5" opacity="0.65" />;
                 })}
                 {/* Right dense zones */}
                 {Array.from({ length: 6 }).map((_, idx) => {
                   const dx = spanL + spanW * 0.82 + idx * (spanW * 0.16 / 5);
-                  return <line key={`cbd-r-${s}-${idx}`} x1={dx} y1="30" x2={dx} y2="56" stroke={linkColor} strokeWidth="0.8" />;
+                  return <line key={`cbd-r-${s}-${idx}`} x1={dx} y1={rebarTopY} x2={dx} y2={rebarBottomY} stroke={linkColor} strokeWidth="0.8" />;
                 })}
               </g>
             );
@@ -304,15 +351,15 @@ function BeamGroupDrawing({ group, isCad, structuralLineColor, spacerLineColor }
           {/* Links shear zones notes */}
           {N === 1 ? (
             <g>
-              <text x={beamStartX + 55} y="86" fill={linkColor} fontSize="6" textAnchor="middle" fontWeight="bold">Y10 @ 100 (DENSE)</text>
-              <text x={(beamStartX + beamEndX) / 2} y="86" fill={linkColor} fontSize="6" textAnchor="middle" fontWeight="bold">Y10 @ 200 c/c LINKS (SPARSE ZONE)</text>
-              <text x={beamEndX - 55} y="86" fill={linkColor} fontSize="6" textAnchor="middle" fontWeight="bold">Y10 @ 100 (DENSE)</text>
+              <text x={beamStartX + 55} y={beamBottomY + 25} fill={linkColor} fontSize="6" textAnchor="middle" fontWeight="bold">Y10 @ 100 (DENSE)</text>
+              <text x={(beamStartX + beamEndX) / 2} y={beamBottomY + 25} fill={linkColor} fontSize="6" textAnchor="middle" fontWeight="bold">Y10 @ 200 c/c LINKS (SPARSE ZONE)</text>
+              <text x={beamEndX - 55} y={beamBottomY + 25} fill={linkColor} fontSize="6" textAnchor="middle" fontWeight="bold">Y10 @ 100 (DENSE)</text>
             </g>
           ) : (
             Array.from({ length: N }).map((_, s) => {
               const midS = beamStartX + (s + 0.5) * (beamWidth / N);
               return (
-                <text key={`sb-lbl-${s}`} x={midS} y="86" fill={linkColor} fontSize="5.5" textAnchor="middle" fontWeight="bold">
+                <text key={`sb-lbl-${s}`} x={midS} y={beamBottomY + 25} fill={linkColor} fontSize="5.5" textAnchor="middle" fontWeight="bold">
                   SPAN {s + 1}: Y10 @ 100 DENSE / 200 SPARSE
                 </text>
               );
@@ -584,7 +631,7 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
       { key: "staircase", category: "STAIRCASE_DETAILS", title: "RC STAIRCASE REINFORCEMENT SECTIONS & DETAILS" }
     );
 
-    // For each upper/suspended level, generate the Floor Layout and Beam Details sheets
+    // For each upper/suspended level, generate the Floor Layout, Column Details, and Beam Details sheets
     upperLevels.forEach(lvl => {
       if (isLevelNotEmpty(lvl.id)) {
         list.push({
@@ -593,6 +640,24 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
           levelId: lvl.id,
           title: `${lvl.name.toUpperCase()} REINFORCEMENT GA LAYOUT`
         });
+
+        // Dynamic Columns Details page for this Level (only if columns exist on this specific level)
+        const lvlCols = project.columns.filter(c => getColLevelId(c) === lvl.id);
+        if (lvlCols.length > 0) {
+          const grpCols = groupLevelColumns(lvlCols, compiledData?.columns || {});
+          const colChunkSize = 2;
+          const colPageCount = Math.max(1, Math.ceil(grpCols.length / colChunkSize));
+          for (let i = 0; i < colPageCount; i++) {
+            list.push({
+              key: `col_details_${lvl.id}_p${i}`,
+              category: "COLUMN_FOUNDATION_DETAILS", // the renderer draws columns perfectly for any level
+              levelId: lvl.id,
+              title: `${lvl.name.toUpperCase()} COLUMN REBAR SECTIONS & DETAILS ${colPageCount > 1 ? `(SHEET ${i+1} OF ${colPageCount})` : ""}`,
+              chunkIndex: i,
+              chunkSize: colChunkSize
+            });
+          }
+        }
 
         const lvlBeams = project.beams.filter(b => getBeamLevelId(b) === lvl.id);
         const grpBeams = groupLevelBeams(lvlBeams, project.beams, compiledData?.beams || {});
@@ -620,6 +685,24 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
         levelId: roofLevel.id,
         title: "ROOF RING BEAM GENERAL ARRANGEMENT LAYOUT"
       });
+
+      // Roof columns detailing page (if columns exist on roof Level)
+      const lvlCols = project.columns.filter(c => getColLevelId(c) === roofLevel.id);
+      if (lvlCols.length > 0) {
+        const grpCols = groupLevelColumns(lvlCols, compiledData?.columns || {});
+        const colChunkSize = 2;
+        const colPageCount = Math.max(1, Math.ceil(grpCols.length / colChunkSize));
+        for (let i = 0; i < colPageCount; i++) {
+          list.push({
+            key: `roof_col_details_p${i}`,
+            category: "COLUMN_FOUNDATION_DETAILS",
+            levelId: roofLevel.id,
+            title: `ROOF PILLARS & REINFORCEMENT COLUMN DETAILS ${colPageCount > 1 ? `(SHEET ${i+1} OF ${colPageCount})` : ""}`,
+            chunkIndex: i,
+            chunkSize: colChunkSize
+          });
+        }
+      }
 
       const lvlBeams = project.beams.filter(b => getBeamLevelId(b) === roofLevel.id);
       const grpBeams = groupLevelBeams(lvlBeams, project.beams, compiledData?.beams || {});
@@ -1388,7 +1471,7 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
                   <span className="text-[7.5px] text-emerald-500 font-normal">DESIGN CODE BS 8110 Compliance checked OK</span>
                 </div>
 
-                <div className="flex-1 overflow-y-auto max-h-[440px] pr-0.5 space-y-4">
+                <div className="flex-1 overflow-y-auto max-h-[380px] pr-0.5 space-y-4">
                   {beamsSlice.length > 0 ? (
                     beamsSlice.map(group => (
                       <BeamGroupDrawing 
@@ -1506,7 +1589,7 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
                   <span>DESIGN RULES : BS 8110 COMPLIANT</span>
                 </div>
 
-                <div className="flex-1 overflow-y-auto max-h-[440px] pr-0.5 space-y-4">
+                <div className="flex-1 overflow-y-auto max-h-[380px] pr-0.5 space-y-4">
                   {beamsSlice.length > 0 ? (
                     beamsSlice.map(group => (
                       <BeamGroupDrawing 
