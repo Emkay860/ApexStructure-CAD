@@ -2782,7 +2782,7 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
           }
           @page {
             size: A4 landscape;
-            margin: 4mm 4mm 4mm 4mm;
+            margin: 0mm !important;
           }
           .print-page-break {
             display: flex !important;
@@ -2793,6 +2793,7 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
             align-items: center !important;
             justify-content: center !important;
             box-sizing: border-box !important;
+            padding: 8mm !important;
           }
         }
       `}</style>
