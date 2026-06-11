@@ -246,134 +246,325 @@ const groupLevelColumns = (levelColumns: Column[], columnsCache: Record<string, 
   return Array.from(groupsMap.values());
 };
 
-function BeamGroupDrawing({ group, isCad, structuralLineColor, spacerLineColor }: {
+function BeamGroupDrawing({ 
+  group, 
+  isCad, 
+  structuralLineColor, 
+  spacerLineColor,
+  gridLines = []
+}: {
   group: GroupedBeams;
   isCad: boolean;
   structuralLineColor: string;
   spacerLineColor: string;
+  gridLines?: GridLine[];
   key?: string;
 }) {
   const isContinuous = group.isContinuous;
   const N = group.spansCount || (isContinuous ? 2 : 1);
-  const rebarMainColor = "#ef4444";
-  const linkColor = "#eab308";
 
-  const beamStartX = N === 1 ? 120 : 50;
-  const beamEndX = N === 1 ? 620 : 690;
+  // Set colors according to the premium White CAD/paper styling in the user's reference print or high-tech dark CAD mode
+  const concreteStroke = "#22d3ee"; // Vivid Cyan outline matching the reference photo
+  const rebarColor = isCad ? "#ef4444" : "#1e293b"; // Solid red for CAD, black/slate for paper
+  const linkColor = isCad ? "#38bdf8" : "#0284c7"; // Cyan/blue links
+  const gridLineColor = "#ef4444"; // Red grid centerline
+  const gridTextColor = "#22c55e"; // Vivid Green text for grid letters
+  const dimensionColor = isCad ? "#64748b" : "#475569";
+  const bgFill = isCad ? "#09090b" : "#ffffff";
+  const panelBorder = isCad ? "border-zinc-805 bg-zinc-950/30" : "border-slate-250 bg-white";
+  const annotationColor = isCad ? "#94a3b8" : "#334155";
+
+  // Coordinates
+  const beamStartX = 45;
+  const beamEndX = 715;
   const beamWidth = beamEndX - beamStartX;
-
-  // Dynamically scale visual beam depth (450mm maps to 36px baseline height)
-  const beamDrawDepth = Math.max(25, Math.min(60, (group.depth / 450) * 36));
-  const beamTopY = 25;
-  const beamBottomY = beamTopY + beamDrawDepth;
+  const beamTopY = 55;
+  const beamHeight = 35;
+  const beamBottomY = beamTopY + beamHeight;
 
   const rebarTopY = beamTopY + 5;
-  const rebarTopHookY = rebarTopY + 12;
   const rebarBottomY = beamBottomY - 5;
-  const rebarBottomHookY = rebarBottomY - 12;
+
+  // Support Grid Label resolver
+  const getSupportGridLabel = (i: number): string => {
+    if (!gridLines || gridLines.length === 0 || !group.beams || group.beams.length === 0) {
+      return N === 1 ? (i === 0 ? "A" : "B") : `${i + 1}`;
+    }
+    
+    if (i < group.beams.length) {
+      const b = group.beams[i];
+      const isXDir = gridLines.some(g => g.axis === "X" && (g.id === b.startGridXId || g.id === b.endGridXId));
+      const targetId = isXDir ? b.startGridXId : b.startGridYId;
+      const match = gridLines.find(g => g.id === targetId);
+      if (match) return match.label;
+    } else {
+      const b = group.beams[group.beams.length - 1];
+      const isXDir = gridLines.some(g => g.axis === "X" && (g.id === b.startGridXId || g.id === b.endGridXId));
+      const targetId = isXDir ? b.endGridXId : b.endGridYId;
+      const match = gridLines.find(g => g.id === targetId);
+      if (match) return match.label;
+    }
+    return `${i + 1}`;
+  };
+
+  // Parsing Link sizes and spacing (e.g. Y10 @ 200 mm c/c) to calculate exact links counts inside beams
+  let dSize = 10;
+  let dSpace = 200;
+  const regexMatch = group.linkDetails.match(/Y(\d+).*?(\d+)/i);
+  if (regexMatch) {
+    dSize = parseInt(regexMatch[1]);
+    dSpace = parseInt(regexMatch[2]);
+  }
+
+  // Cross Sections parameters on the right
+  const xc1 = 800; // Center Section 1 (Support)
+  const xc2 = 890; // Center Section 2 (Midspan)
+  const ycCross = 72; // Center Y of Cross Sections
+
+  const extH = group.depth;
+  const extW = group.width;
+  const scaleRatio = 52 / Math.max(extH, extW, 225);
+  const scW = extW * scaleRatio;
+  const scH = extH * scaleRatio;
 
   return (
-    <div className={`border ${isCad ? "border-zinc-800 bg-zinc-950/25" : "border-slate-200 bg-slate-50/50"} rounded-lg p-2.5 flex flex-col justify-between my-2 shadow-sm flex-1`}>
-      <div className="flex justify-between items-center border-b border-dashed border-zinc-700/30 pb-1 mb-1 font-mono text-[8px] leading-none shrink-0">
+    <div className={`border ${panelBorder} rounded-xl p-3 flex flex-col justify-between my-2 shadow-[0_4px_12px_rgba(0,0,0,0.05)] flex-1`}>
+      {/* Header Info Banner */}
+      <div className="flex justify-between items-center border-b border-dashed border-zinc-700/30 pb-1.5 mb-2 font-mono text-[8.5px] leading-none shrink-0">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="px-1 py-0.5 bg-amber-500/10 text-amber-500 border border-amber-500/20 rounded font-bold uppercase select-all">
+          <span className="px-1.5 py-0.5 bg-cyan-500/10 text-cyan-600 border border-cyan-500/25 rounded font-black uppercase select-all">
             BEAMS {group.namesList}
           </span>
-          <span className={isCad ? "text-zinc-400" : "text-zinc-650 font-medium"}>
-            ({group.width}x{group.depth}mm • Span: {group.spanLength.toFixed(1)}m • {N > 1 ? `${N}-Span Continuous` : "Single Span"})
+          <span className={isCad ? "text-zinc-400 font-bold" : "text-zinc-700 font-black"}>
+            ({group.width}x{group.depth}mm • Avg Span: {group.spanLength.toFixed(2)}m • {N > 1 ? `${N}-Span Continuous` : "Single Span"})
           </span>
         </div>
-        <div className={isCad ? "text-emerald-400 font-bold" : "text-emerald-700 font-extrabold"}>
+        <div className="text-emerald-500 font-black">
           Provided: Mid={group.provSteelAreaMidSpan} / Sp={group.linkDetails}
         </div>
       </div>
 
-      <div className="flex-1 flex justify-center bg-black/10 rounded overflow-hidden py-1">
-        <svg width="710" height="125" viewBox="0 0 740 120" className="overflow-visible font-mono">
-          {/* Main concrete beam outer profile */}
-          <rect x={beamStartX} y={beamTopY} width={beamWidth} height={beamDrawDepth} fill="none" stroke={structuralLineColor} strokeWidth="2" />
+      {/* Main CAD Layout SVG Stage */}
+      <div className="flex-1 flex justify-center bg-zinc-950/5 rounded-lg border border-zinc-200/50 overflow-hidden py-1">
+        <svg width="100%" height="180" viewBox="0 0 960 180" className="overflow-visible font-mono">
+          <rect width="960" height="180" fill={bgFill} rx="4" />
 
-          {/* Dynamic Column/Pillars Supports */}
+          {/* Grid lines vertical, center red lines and grid circles */}
+          {Array.from({ length: N + 1 }).map((_, i) => {
+            const x_i = beamStartX + i * (beamWidth / N);
+            const gridLabel = getSupportGridLabel(i);
+            return (
+              <g key={`col-grid-${i}`}>
+                {/* Red centerline axis */}
+                <line x1={x_i} y1="26" x2={x_i} y2="135" stroke={gridLineColor} strokeWidth="0.8" strokeDasharray="5,2,1,2" opacity="0.85" />
+                
+                {/* Red outline bubble with Lime Green grid character */}
+                <circle cx={x_i} cy="16" r="8" fill={bgFill} stroke="#eb0000" strokeWidth="1.2" />
+                <text x={x_i} y="19" fill={gridTextColor} fontSize="8" fontWeight="black" textAnchor="middle">{gridLabel}</text>
+
+                {/* Column side outlines above & below beam */}
+                <line x1={x_i - 6} y1={beamTopY - 14} x2={x_i - 6} y2={beamTopY} stroke={concreteStroke} strokeWidth="1.2" />
+                <line x1={x_i + 6} y1={beamTopY - 14} x2={x_i + 6} y2={beamTopY} stroke={concreteStroke} strokeWidth="1.2" strokeOpacity="0.8" />
+                <line x1={x_i - 6} y1={beamBottomY} x2={x_i - 6} y2={beamBottomY + 22} stroke={concreteStroke} strokeWidth="1.2" />
+                <line x1={x_i + 6} y1={beamBottomY} x2={x_i + 6} y2={beamBottomY + 22} stroke={concreteStroke} strokeWidth="1.2" strokeOpacity="0.8" />
+
+                {/* Vertical columns jagged break-marks */}
+                <polyline points={`${x_i - 6},${beamTopY - 14} ${x_i - 3},${beamTopY - 16} ${x_i + 3},${beamTopY - 12} ${x_i + 6},${beamTopY - 14}`} fill="none" stroke={concreteStroke} strokeWidth="1" />
+                <polyline points={`${x_i - 6},${beamBottomY + 22} ${x_i - 3},${beamBottomY + 20} ${x_i + 3},${beamBottomY + 24} ${x_i + 6},${beamBottomY + 22}`} fill="none" stroke={concreteStroke} strokeWidth="1" />
+                
+                {/* Column Name Text Annotation */}
+                <text x={x_i} y={beamBottomY + 31} fill={annotationColor} fontSize="6.5" fontWeight="bold" textAnchor="middle">
+                  {gridLabel ? `COL ${gridLabel}` : `C${i + 1}`}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Continuous HORIZONTAL DIMENSION LINE on Top */}
+          <line x1={beamStartX} y1="32" x2={beamEndX} y2="32" stroke={dimensionColor} strokeWidth="0.8" />
           {Array.from({ length: N + 1 }).map((_, i) => {
             const x_i = beamStartX + i * (beamWidth / N);
             return (
-              <g key={`col-sup-${i}`}>
-                <rect x={x_i - 7.5} y="15" width="15" height={beamBottomY + 20 - 15} fill="#a1a1aa" opacity="0.3" />
-                <text x={x_i} y={beamBottomY + 15} fill="#a1a1aa" fontSize="6" textAnchor="middle" className="font-extrabold">
-                  {N === 1 ? (i === 0 ? "COL A" : "COL B") : `COL ${i + 1}`}
-                </text>
-              </g>
+              <line key={`dim-tick-${i}`} x1={x_i - 3} y1="35" x2={x_i + 3} y2="29" stroke={dimensionColor} strokeWidth="1" />
             );
           })}
 
-          {/* Top continuous reinforcement hangers */}
-          <line x1={beamStartX - 25} y1={rebarTopY} x2={beamEndX + 25} y2={rebarTopY} stroke={rebarMainColor} strokeWidth="1.6" />
-          <line x1={beamStartX - 25} y1={rebarTopY} x2={beamStartX - 25} y2={rebarTopHookY} stroke={rebarMainColor} strokeWidth="1.6" />
-          <line x1={beamEndX + 25} y1={rebarTopY} x2={beamEndX + 25} y2={rebarTopHookY} stroke={rebarMainColor} strokeWidth="1.6" />
-          <text x={(beamStartX + beamEndX) / 2} y={rebarTopY - 8} fill={rebarMainColor} fontSize="7" fontWeight="bold" textAnchor="middle">
-            2Y12 (TOP CONTINUOUS HANGERS WITH L-HOOKS)
-          </text>
-
-          {/* Bottom main tension reinforcement hooked bars */}
-          <line x1={beamStartX} y1={rebarBottomY} x2={beamEndX} y2={rebarBottomY} stroke={rebarMainColor} strokeWidth="2.5" />
-          <line x1={beamStartX} y1={rebarBottomY} x2={beamStartX} y2={rebarBottomHookY} stroke={rebarMainColor} strokeWidth="2.5" />
-          <line x1={beamEndX} y1={rebarBottomY} x2={beamEndX} y2={rebarBottomHookY} stroke={rebarMainColor} strokeWidth="2.5" />
-          <text x={(beamStartX + beamEndX) / 2} y={rebarBottomY + 9} fill={rebarMainColor} fontSize="7" fontWeight="black" textAnchor="middle">
-            {group.provSteelAreaMidSpan} TENSION REBARS (BOTTOM HOOKED)
-          </text>
-
-          {/* Dynamic Link Stirrups rendering for each span */}
+          {/* Individual span dimension text labels */}
           {Array.from({ length: N }).map((_, s) => {
             const spanL = beamStartX + s * (beamWidth / N);
             const spanW = beamWidth / N;
+            const midX = spanL + spanW / 2;
+            const targetBeam = group.beams && group.beams[s];
+            const spanLenM = targetBeam ? targetBeam.spanLength : group.spanLength;
+            const mmLength = Math.round(spanLenM * 1000);
+            return (
+              <text key={`span-dim-${s}`} x={midX} y="28" fill={isCad ? "#e2e8f0" : "#111827"} fontSize="7" fontWeight="black" textAnchor="middle">
+                {mmLength}
+              </text>
+            );
+          })}
+
+          {/* CONCRETE BEAM INNER BODY FRAME */}
+          <rect x={beamStartX} y={beamTopY} width={beamWidth} height={beamHeight} fill="none" stroke={concreteStroke} strokeWidth="1.8" />
+
+          {/* LONGITUDINAL REBAR: Top bars with L-hooks */}
+          <path d={`M ${beamStartX + 4},${beamBottomY - 8} L ${beamStartX + 4},${rebarTopY} L ${beamEndX - 4},${rebarTopY} L ${beamEndX - 4},${beamBottomY - 8}`} fill="none" stroke={rebarColor} strokeWidth="2" />
+          {/* Top main rebar callout leader and text */}
+          <g key="top-rebar-callout">
+            <line x1={(beamStartX + beamEndX) / 2 - 40} y1="41" x2={(beamStartX + beamEndX) / 2 + 40} y2="41" stroke={rebarColor} strokeWidth="0.8" />
+            <line x1={(beamStartX + beamEndX) / 2} y1="41" x2={(beamStartX + beamEndX) / 2} y2={rebarTopY} stroke={rebarColor} strokeWidth="0.8" />
+            <circle cx={(beamStartX + beamEndX) / 2} cy={rebarTopY} r="1.5" fill={rebarColor} />
+            <text x={(beamStartX + beamEndX) / 2} y="39" fill={isCad ? "#ef4444" : "#1e293b"} fontSize="6.5" fontWeight="black" textAnchor="middle">
+              2Y12 (HANGER COMPRESSION BARS)
+            </text>
+          </g>
+
+          {/* LONGITUDINAL REBAR: Bottom bars with L-hooks */}
+          <path d={`M ${beamStartX + 4},${rebarTopY + 8} L ${beamStartX + 4},${rebarBottomY} L ${beamEndX - 4},${rebarBottomY} L ${beamEndX - 4},${rebarTopY + 8}`} fill="none" stroke={rebarColor} strokeWidth="2.2" />
+          {/* Bottom tension rebar callout leader and text */}
+          <g key="bottom-rebar-callout">
+            <line x1={(beamStartX + beamEndX) / 2 - 45} y1="110" x2={(beamStartX + beamEndX) / 2 + 45} y2="110" stroke={rebarColor} strokeWidth="0.8" />
+            <line x1={(beamStartX + beamEndX) / 2} y1="110" x2={(beamStartX + beamEndX) / 2} y2={rebarBottomY} stroke={rebarColor} strokeWidth="0.8" />
+            <circle cx={(beamStartX + beamEndX) / 2} cy={rebarBottomY} r="1.5" fill={rebarColor} />
+            <text x={(beamStartX + beamEndX) / 2} y="116" fill={isCad ? "#ef4444" : "#1e293b"} fontSize="7" fontWeight="black" textAnchor="middle">
+              {group.provSteelAreaMidSpan} TENSION REBARS (BOTTOM HOOKED)
+            </text>
+          </g>
+
+          {/* DYNAMIC SPANS SHEAR LINK STIRRUPS REPRESENTATION */}
+          {Array.from({ length: N }).map((_, s) => {
+            const spanL = beamStartX + s * (beamWidth / N);
+            const spanW = beamWidth / N;
+            
+            // Generate link spacing & text callout label inside concrete box
+            const targetBeam = group.beams && group.beams[s];
+            const spanLenM = targetBeam ? targetBeam.spanLength : group.spanLength;
+            const stirrupCount = Math.floor((spanLenM * 1000) / dSpace) + 1;
+            const linkLabelText = `${stirrupCount}xY${dSize}-${dSpace}`;
 
             return (
-              <g key={`span-links-${s}`}>
-                {/* Left dense zones */}
+              <g key={`span-links-group-${s}`}>
+                {/* Left zone links */}
                 {Array.from({ length: 6 }).map((_, idx) => {
                   const dx = spanL + 4 + idx * (spanW * 0.18 / 5);
-                  return <line key={`cbd-l-${s}-${idx}`} x1={dx} y1={rebarTopY} x2={dx} y2={rebarBottomY} stroke={linkColor} strokeWidth="0.8" />;
+                  return <line key={`l-st-${s}-${idx}`} x1={dx} y1={rebarTopY} x2={dx} y2={rebarBottomY} stroke={linkColor} strokeWidth="0.8" opacity="0.85" />;
                 })}
-                {/* Middle sparse zones */}
+                {/* Middle zone links */}
                 {Array.from({ length: 9 }).map((_, idx) => {
                   const dx = spanL + spanW * 0.22 + idx * (spanW * 0.56 / 8);
-                  return <line key={`cbd-m-${s}-${idx}`} x1={dx} y1={rebarTopY} x2={dx} y2={rebarBottomY} stroke={linkColor} strokeWidth="0.5" opacity="0.65" />;
+                  return <line key={`m-st-${s}-${idx}`} x1={dx} y1={rebarTopY} x2={dx} y2={rebarBottomY} stroke={linkColor} strokeWidth="0.5" opacity="0.5" />;
                 })}
-                {/* Right dense zones */}
+                {/* Right zone links */}
                 {Array.from({ length: 6 }).map((_, idx) => {
                   const dx = spanL + spanW * 0.82 + idx * (spanW * 0.16 / 5);
-                  return <line key={`cbd-r-${s}-${idx}`} x1={dx} y1={rebarTopY} x2={dx} y2={rebarBottomY} stroke={linkColor} strokeWidth="0.8" />;
+                  return <line key={`r-st-${s}-${idx}`} x1={dx} y1={rebarTopY} x2={dx} y2={rebarBottomY} stroke={linkColor} strokeWidth="0.8" opacity="0.85" />;
                 })}
+
+                {/* Mask Box and centering Stirrups counts callout inside concrete block exactly like image */}
+                <rect x={spanL + spanW/2 - 28} y={rebarTopY + (rebarBottomY - rebarTopY)/2 - 5} width="56" height="10" fill={bgFill} stroke="none" />
+                <text x={spanL + spanW/2} y={rebarTopY + (rebarBottomY - rebarTopY)/2 + 3} fill={isCad ? "#22d3ee" : "#0d9488"} fontSize="6.5" fontWeight="black" textAnchor="middle">
+                  {linkLabelText}
+                </text>
               </g>
             );
           })}
 
-          {/* Links shear zones notes */}
-          {N === 1 ? (
-            <g>
-              <text x={beamStartX + 55} y={beamBottomY + 25} fill={linkColor} fontSize="6" textAnchor="middle" fontWeight="bold">Y10 @ 100 (DENSE)</text>
-              <text x={(beamStartX + beamEndX) / 2} y={beamBottomY + 25} fill={linkColor} fontSize="6" textAnchor="middle" fontWeight="bold">Y10 @ 200 c/c LINKS (SPARSE ZONE)</text>
-              <text x={beamEndX - 55} y={beamBottomY + 25} fill={linkColor} fontSize="6" textAnchor="middle" fontWeight="bold">Y10 @ 100 (DENSE)</text>
-            </g>
-          ) : (
-            Array.from({ length: N }).map((_, s) => {
-              const midS = beamStartX + (s + 0.5) * (beamWidth / N);
-              return (
-                <text key={`sb-lbl-${s}`} x={midS} y={beamBottomY + 25} fill={linkColor} fontSize="5.5" textAnchor="middle" fontWeight="bold">
-                  SPAN {s + 1}: Y10 @ 100 DENSE / 200 SPARSE
-                </text>
-              );
-            })
-          )}
+          {/* VERTICAL DIVIDER LINE BEFORE CROSS SECTIONS */}
+          <line x1="745" y1="10" x2="745" y2="170" stroke={isCad ? "#1f2937" : "#e5e7eb"} strokeWidth="1.2" strokeDasharray="3,2" />
+
+
+          {/* COLUMN CROSS SECTIONS (SECTION 1-1 & SECTION 2-2) ON THE RIGHT */}
+          
+          {/* Section 1-1 - AT SUPPORT */}
+          <g id="section-1-1" className="cursor-default select-none">
+            {/* Outline box */}
+            <rect x={xc1 - scW/2} y={ycCross - scH/2} width={scW} height={scH} fill="none" stroke={concreteStroke} strokeWidth="1.8" />
+            {/* Shear link stirrup outline loop */}
+            <rect x={xc1 - scW/2 + 3.5} y={ycCross - scH/2 + 3.5} width={scW - 7} height={scH - 7} fill="none" stroke={linkColor} strokeWidth="1" />
+            
+            {/* Support Rebars Dots (usually carries compression hangers on bottom, designed main tension bars on top) */}
+            {/* Top Rebars (Tension top support): 3 reinforcement bar dots */}
+            <circle cx={xc1 - scW/2 + 6.5} cy={ycCross - scH/2 + 6.5} r="2.8" fill={rebarColor} />
+            <circle cx={xc1} cy={ycCross - scH/2 + 6.5} r="2.8" fill={rebarColor} />
+            <circle cx={xc1 + scW/2 - 6.5} cy={ycCross - scH/2 + 6.5} r="2.8" fill={rebarColor} />
+            {/* Bottom Rebars (Compression hangers): 2 reinforcement bar dots */}
+            <circle cx={xc1 - scW/2 + 6.5} cy={ycCross + scH/2 - 6.5} r="2.5" fill={rebarColor} />
+            <circle cx={xc1 + scW/2 - 6.5} cy={ycCross + scH/2 - 6.5} r="2.5" fill={rebarColor} />
+
+            {/* Section 1-1 Dimensioning */}
+            {/* Height 450 mm dimension on the left */}
+            <line x1={xc1 - scW/2 - 7} y1={ycCross - scH/2} x2={xc1 - scW/2 - 7} y2={ycCross + scH/2} stroke={dimensionColor} strokeWidth="0.6" />
+            <line x1={xc1 - scW/2 - 9} y1={ycCross - scH/2} x2={xc1 - scW/2 - 5} y2={ycCross - scH/2} stroke={dimensionColor} strokeWidth="0.6" />
+            <line x1={xc1 - scW/2 - 9} y1={ycCross + scH/2} x2={xc1 - scW/2 - 5} y2={ycCross + scH/2} stroke={dimensionColor} strokeWidth="0.6" />
+            <text x={xc1 - scW/2 - 11} y={ycCross + 2.5} fill={annotationColor} fontSize="5.5" fontWeight="bold" textAnchor="end">{group.depth}</text>
+
+            {/* Width 225 mm dimension under section */}
+            <line x1={xc1 - scW/2} y1={ycCross + scH/2 + 6} x2={xc1 + scW/2} y2={ycCross + scH/2 + 6} stroke={dimensionColor} strokeWidth="0.6" />
+            <line x1={xc1 - scW/2} y1={ycCross + scH/2 + 4} x2={xc1 - scW/2} y2={ycCross + scH/2 + 8} stroke={dimensionColor} strokeWidth="0.6" />
+            <line x1={xc1 + scW/2} y1={ycCross + scH/2 + 4} x2={xc1 + scW/2} y2={ycCross + scH/2 + 8} stroke={dimensionColor} strokeWidth="0.6" />
+            <text x={xc1} y={ycCross + scH/2 + 12} fill={annotationColor} fontSize="5.5" fontWeight="bold" textAnchor="middle">{group.width}</text>
+
+            {/* Rebar labels callouts */}
+            <text x={xc1} y={ycCross - scH/2 - 8} fill={rebarColor} fontSize="5.5" fontWeight="black" textAnchor="middle">
+              {group.provSteelAreaSupport || "3Y12"}
+            </text>
+            <text x={xc1} y={ycCross + scH/2 - 12} fill={rebarColor} fontSize="5" fontWeight="bold" textAnchor="middle">
+              2Y12
+            </text>
+
+            <text x={xc1} y="145" fill={isCad ? "#e2e8f0" : "#1e293b"} fontSize="7" fontWeight="black" textAnchor="middle">SECTION 1-1</text>
+            {/* Section Circle Annotation */}
+            <circle cx={xc1} cy="160" r="6" fill={bgFill} stroke="#eb0000" strokeWidth="1" />
+            <text x={xc1} y="162.5" fill={gridTextColor} fontSize="6.5" fontWeight="black" textAnchor="middle">1</text>
+          </g>
+
+          {/* Section 2-2 - AT MIDSPAN */}
+          <g id="section-2-2" className="cursor-default select-none">
+            {/* Outline box */}
+            <rect x={xc2 - scW/2} y={ycCross - scH/2} width={scW} height={scH} fill="none" stroke={concreteStroke} strokeWidth="1.8" />
+            {/* Shear link stirrup outline loop */}
+            <rect x={xc2 - scW/2 + 3.5} y={ycCross - scH/2 + 3.5} width={scW - 7} height={scH - 7} fill="none" stroke={linkColor} strokeWidth="1" />
+            
+            {/* Midspan Rebars Dots (typically 2 hanger compressive bars top, designed main tension bars bottom) */}
+            {/* Top Rebars (Hangers): 2 reinforcement bar dots */}
+            <circle cx={xc2 - scW/2 + 6.5} cy={ycCross - scH/2 + 6.5} r="2.5" fill={rebarColor} />
+            <circle cx={xc2 + scW/2 - 6.5} cy={ycCross - scH/2 + 6.5} r="2.5" fill={rebarColor} />
+            {/* Bottom Rebars (Tension): 3 reinforcement bar dots */}
+            <circle cx={xc2 - scW/2 + 6.5} cy={ycCross + scH/2 - 6.5} r="2.8" fill={rebarColor} />
+            <circle cx={xc2} cy={ycCross + scH/2 - 6.5} r="2.8" fill={rebarColor} />
+            <circle cx={xc2 + scW/2 - 6.5} cy={ycCross + scH/2 - 6.5} r="2.8" fill={rebarColor} />
+
+            {/* Section 2-2 Dimensioning */}
+            {/* Width 225 mm dimension under section */}
+            <line x1={xc2 - scW/2} y1={ycCross + scH/2 + 6} x2={xc2 + scW/2} y2={ycCross + scH/2 + 6} stroke={dimensionColor} strokeWidth="0.6" />
+            <line x1={xc2 - scW/2} y1={ycCross + scH/2 + 4} x2={xc2 - scW/2} y2={ycCross + scH/2 + 8} stroke={dimensionColor} strokeWidth="0.6" />
+            <line x1={xc2 + scW/2} y1={ycCross + scH/2 + 4} x2={xc2 + scW/2} y2={ycCross + scH/2 + 8} stroke={dimensionColor} strokeWidth="0.6" />
+            <text x={xc2} y={ycCross + scH/2 + 12} fill={annotationColor} fontSize="5.5" fontWeight="bold" textAnchor="middle">{group.width}</text>
+
+            {/* Rebar labels callouts */}
+            <text x={xc2} y={ycCross - scH/2 - 8} fill={rebarColor} fontSize="5" fontWeight="bold" textAnchor="middle">
+              2Y12
+            </text>
+            <text x={xc2} y={ycCross + scH/2 - 12} fill={rebarColor} fontSize="5.5" fontWeight="black" textAnchor="middle">
+              {group.provSteelAreaMidSpan || "3Y16"}
+            </text>
+
+            <text x={xc2} y="145" fill={isCad ? "#e2e8f0" : "#1e293b"} fontSize="7" fontWeight="black" textAnchor="middle">SECTION 2-2</text>
+            {/* Section Circle Annotation */}
+            <circle cx={xc2} cy="160" r="6" fill={bgFill} stroke="#eb0000" strokeWidth="1" />
+            <text x={xc2} y="162.5" fill={gridTextColor} fontSize="6.5" fontWeight="black" textAnchor="middle">2</text>
+          </g>
+
         </svg>
       </div>
 
-      <div className="grid grid-cols-5 gap-1 mt-1 font-mono text-[7px] text-zinc-400 select-text leading-tight shrink-0 pt-0.5 border-t border-zinc-700/10">
+      {/* Structural Calculations Bottom Analytics Panel */}
+      <div className="grid grid-cols-5 gap-1 mt-1.5 font-mono text-[7px] text-zinc-400 select-text leading-tight shrink-0 pt-1 border-t border-zinc-700/10">
         <div>Wall load: <strong className={isCad ? "text-slate-200" : "text-zinc-800"}>{group.wallLoad.toFixed(1)} kN/m</strong></div>
         <div>M_max: <strong className={isCad ? "text-slate-200" : "text-zinc-800"}>{group.maxBendingMoment.toFixed(1)} kNm</strong></div>
         <div>Steel req: <strong className={isCad ? "text-slate-200" : "text-zinc-800"}>{group.reqSteelAreaMain.toFixed(0)} mm²</strong></div>
         <div>Shear V_u: <strong className={isCad ? "text-slate-200" : "text-zinc-800"}>{group.maxShearForce.toFixed(1)} kN</strong></div>
-        <div className="text-right">Weight: <strong className="text-amber-500">{group.rebarWeightKg.toFixed(1)} kg</strong></div>
+        <div className="text-right">Weight: <strong className="text-amber-500 font-bold">{group.rebarWeightKg.toFixed(1)} kg</strong></div>
       </div>
     </div>
   );
@@ -1744,6 +1935,7 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
                         isCad={isCad} 
                         structuralLineColor={structuralLineColor} 
                         spacerLineColor={spacerLineColor} 
+                        gridLines={project.gridLines}
                       />
                     ))
                   ) : (
@@ -1925,6 +2117,7 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
                         isCad={isCad} 
                         structuralLineColor={structuralLineColor} 
                         spacerLineColor={spacerLineColor} 
+                        gridLines={project.gridLines}
                       />
                     ))
                   ) : (
