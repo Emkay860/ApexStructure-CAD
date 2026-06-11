@@ -41,6 +41,7 @@ import {
 } from "lucide-react";
 
 const DEFAULT_LEVELS: Level[] = [
+  { id: "lvl_foundation", name: "Foundation Level (Substructure)", elevation: -1.5, height: 1.5 },
   { id: "lvl_ground", name: "Ground Floor", elevation: 0.0, height: 3.0 },
   { id: "lvl_first", name: "First Floor", elevation: 3.0, height: 3.0 },
   { id: "lvl_second", name: "Second Floor", elevation: 6.0, height: 3.0 },
@@ -170,6 +171,11 @@ export default function App() {
 
     if (!loaded.levels || loaded.levels.length === 0) {
       loaded.levels = DEFAULT_LEVELS;
+    } else if (!loaded.levels.some(l => l.id === "lvl_foundation")) {
+      loaded.levels = [
+        { id: "lvl_foundation", name: "Foundation Level (Substructure)", elevation: -1.5, height: 1.5 },
+        ...loaded.levels
+      ];
     }
     loaded.columns = loaded.columns.map(c => ({ ...c, levelId: c.levelId || "lvl_ground" }));
     loaded.beams = loaded.beams.map(b => ({ ...b, levelId: b.levelId || "lvl_ground" }));
@@ -321,7 +327,7 @@ export default function App() {
   const handleAddColumn = (gxId: string, gyId: string) => {
     const newCol: Column = {
       id: `col_${Date.now()}`,
-      levelId: activeLevelId,
+      levelId: activeLevelId === "lvl_foundation" ? "lvl_ground" : activeLevelId,
       gridXId: gxId,
       gridYId: gyId,
       shape: ColumnShape.RECTANGULAR,
@@ -353,7 +359,7 @@ export default function App() {
 
     const newBeam: Beam = {
       id: `beam_${Date.now()}`,
-      levelId: activeLevelId,
+      levelId: activeLevelId === "lvl_foundation" ? "lvl_ground" : activeLevelId,
       name: `FB${project.beams.length + 1}`,
       startGridXId: sgx,
       startGridYId: sgy,
@@ -377,7 +383,7 @@ export default function App() {
   const handleAddSlab = (gx1: string, gx2: string, gy1: string, gy2: string) => {
     const newSlab: Slab = {
       id: `slab_${Date.now()}`,
-      levelId: activeLevelId,
+      levelId: activeLevelId === "lvl_foundation" ? "lvl_ground" : activeLevelId,
       gridX1Id: gx1,
       gridX2Id: gx2,
       gridY1Id: gy1,
@@ -539,10 +545,13 @@ export default function App() {
         // Re-calculate elevations
         const sortedLevels = [...remainingLevels].sort((a, b) => a.elevation - b.elevation);
         let currentElevation = 0.0;
-        const recalculatedLevels = sortedLevels.map((lvl, index) => {
+        const recalculatedLevels = sortedLevels.map((lvl) => {
+          if (lvl.id === "lvl_foundation") {
+            return { ...lvl, elevation: -1.5, height: 1.5 };
+          }
           const updatedLvl = {
             ...lvl,
-            elevation: index === 0 ? 0.0 : currentElevation
+            elevation: currentElevation
           };
           currentElevation += lvl.height;
           return updatedLvl;
@@ -569,10 +578,13 @@ export default function App() {
     
     const sorted = [...reordered].sort((a, b) => a.elevation - b.elevation);
     let currentElevation = 0.0;
-    const withRecalculatedElevation = sorted.map((lvl, index) => {
+    const withRecalculatedElevation = sorted.map((lvl) => {
+      if (lvl.id === "lvl_foundation") {
+        return { ...lvl, elevation: -1.5, height: 1.5 };
+      }
       const updated = {
         ...lvl,
-        elevation: index === 0 ? 0.0 : currentElevation
+        elevation: currentElevation
       };
       currentElevation += lvl.height;
       return updated;
@@ -901,7 +913,7 @@ export default function App() {
         )}
 
         {activeWorkspaceTab === "detailing" && (
-          <DetailingViewer project={project} />
+          <DetailingViewer project={project} showAlert={showAlert} />
         )}
 
         {activeWorkspaceTab === "calcs" && (

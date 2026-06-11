@@ -5,7 +5,7 @@
 
 import React, { useState } from "react";
 import { GridLine, Column, Beam, Slab, ColumnShape, BlockType, Project, Level } from "../types";
-import { getBlockWallUnitWeight, getSlabBoundarySpans } from "../utils/engineering";
+import { getBlockWallUnitWeight, getSlabBoundarySpans, designFooting } from "../utils/engineering";
 import { 
   Plus, 
   Trash, 
@@ -129,13 +129,26 @@ export default function CADCanvas({
   const yGrids = [...gridLines].filter(g => g.axis === "Y").sort((a, b) => a.coord - b.coord);
 
   // Filter project elements per floor level
-  const activeLevelColumns = columns.filter(c => c.levelId === activeLevelId);
-  const activeLevelBeams = beams.filter(b => b.levelId === activeLevelId);
-  const activeLevelSlabs = slabs.filter(s => s.levelId === activeLevelId);
+  const isFoundationLevel = activeLevelId === "lvl_foundation";
+  const activeLevelColumns = isFoundationLevel
+    ? columns.filter(c => c.levelId === "lvl_ground" || !c.levelId)
+    : columns.filter(c => c.levelId === activeLevelId);
+  const activeLevelBeams = isFoundationLevel
+    ? beams.filter(b => b.levelId === "lvl_ground" || !b.levelId)
+    : beams.filter(b => b.levelId === activeLevelId);
+  const activeLevelSlabs = isFoundationLevel
+    ? []
+    : slabs.filter(s => s.levelId === activeLevelId);
 
-  const otherLevelColumns = columns.filter(c => c.levelId !== activeLevelId);
-  const otherLevelBeams = beams.filter(b => b.levelId !== activeLevelId);
-  const otherLevelSlabs = slabs.filter(s => s.levelId !== activeLevelId);
+  const otherLevelColumns = isFoundationLevel
+    ? columns.filter(c => c.levelId !== "lvl_ground" && !!c.levelId)
+    : columns.filter(c => c.levelId !== activeLevelId);
+  const otherLevelBeams = isFoundationLevel
+    ? beams.filter(b => b.levelId !== "lvl_ground" && !!b.levelId)
+    : beams.filter(b => b.levelId !== activeLevelId);
+  const otherLevelSlabs = isFoundationLevel
+    ? slabs
+    : slabs.filter(s => s.levelId !== activeLevelId);
 
   // SVG Dimension mappings
   const padLeft = 80;
@@ -1133,8 +1146,8 @@ EOF`;
                     <path
                       d={pathD}
                       fill="none"
-                      stroke={strokeColor}
-                      strokeWidth={isSelected ? "11" : "8"}
+                      stroke={isFoundationLevel ? (cadBackground === "classic" ? "#00c3ff" : "#1e40af") : strokeColor}
+                      strokeWidth={isFoundationLevel ? (isSelected ? "14" : "10") : (isSelected ? "11" : "8")}
                       strokeLinecap="round"
                       onClick={(e) => {
                         e.stopPropagation();
@@ -1146,9 +1159,9 @@ EOF`;
                     <path
                       d={pathD}
                       fill="none"
-                      stroke={cadBackground === "classic" ? "#E2E8F0" : "#FFFFFF"}
-                      strokeWidth="1.5"
-                      strokeDasharray="4,4"
+                      stroke={isFoundationLevel ? (cadBackground === "classic" ? "#090d16" : "#ffffff") : (cadBackground === "classic" ? "#E2E8F0" : "#FFFFFF")}
+                      strokeWidth={isFoundationLevel ? "7" : "1.5"}
+                      strokeDasharray={isFoundationLevel ? "none" : "4,4"}
                       className="pointer-events-none"
                     />
                     {/* Floating beam load labels */}
@@ -1164,6 +1177,119 @@ EOF`;
                         {b.name}{isCurved ? " (Curved)" : ""} ({b.width}x{b.depth})
                       </text>
                     </g>
+                  </g>
+                );
+              })}
+
+              {/* Pad Footings Layer (Rendered only on foundation level) */}
+              {isFoundationLevel && activeLevelColumns.map((col) => {
+                const gX = xGrids.find(g => g.id === col.gridXId);
+                const gY = yGrids.find(g => g.id === col.gridYId);
+                if (!gX || !gY) return null;
+
+                const cx = getX(gX.coord);
+                const cy = getY(gY.coord);
+
+                // Design footing dynamically
+                const footing = designFooting(
+                  col,
+                  beams,
+                  slabs,
+                  gridLines,
+                  project.materials,
+                  columns,
+                  levels
+                );
+                const padWPx = (footing.width / 1000) * scaleMetersToPx;
+                const padHPx = (footing.length / 1000) * scaleMetersToPx;
+
+                const isSelected = selectedElement?.type === "column" && selectedElement.id === col.id;
+                
+                // Classic CAD vs Light background coloring
+                const isClassic = cadBackground === "classic";
+                const padColor = isClassic ? "#38bdf8" : "#2563eb"; // Cyan vs Royal Blue
+                const midColor = isClassic ? "#0284c7" : "#3b82f6";
+                const labelTextFill = isClassic ? "#38bdf8" : "#1e3a8a";
+
+                // Mapping size to a unique footing type label (e.g., F-A for 1.2m, F-B for 1.5m etc.)
+                let baseType = "F-A";
+                if (footing.width > 1200 && footing.width <= 1500) baseType = "F-B";
+                else if (footing.width > 1500) baseType = "F-C";
+
+                return (
+                  <g key={`canvas-pad-footing-${col.id}`}>
+                    {/* Footing pad boundary double outlines */}
+                    <rect
+                      x={cx - padWPx / 2}
+                      y={cy - padHPx / 2}
+                      width={padWPx}
+                      height={padHPx}
+                      fill={isClassic ? "rgba(34, 211, 238, 0.05)" : "rgba(37, 99, 235, 0.03)"}
+                      stroke={isSelected ? "#facc15" : padColor}
+                      strokeWidth={isSelected ? "2.5" : "1.8"}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedElement({ type: "column", id: col.id });
+                      }}
+                      className="cursor-pointer transition-all"
+                    />
+                    <rect
+                      x={cx - (padWPx / 2 - 4)}
+                      y={cy - (padHPx / 2 - 4)}
+                      width={padWPx - 8}
+                      height={padHPx - 8}
+                      fill="none"
+                      stroke={isSelected ? "#fde047" : midColor}
+                      strokeWidth="1"
+                      strokeDasharray="3,3"
+                      className="pointer-events-none"
+                    />
+
+                    {/* Red dashed reinforcement diagonal meshes inside the footing */}
+                    <g opacity="0.4" className="pointer-events-none">
+                      <line
+                        x1={cx - padWPx / 2 + 6}
+                        y1={cy - padHPx / 2 + 6}
+                        x2={cx + padWPx / 2 - 6}
+                        y2={cy + padHPx / 2 - 6}
+                        stroke="#ef4444"
+                        strokeWidth="1"
+                        strokeDasharray="2,3"
+                      />
+                      <line
+                        x1={cx + padWPx / 2 - 6}
+                        y1={cy - padHPx / 2 + 6}
+                        x2={cx - padWPx / 2 + 6}
+                        y2={cy + padHPx / 2 - 6}
+                        stroke="#ef4444"
+                        strokeWidth="1"
+                        strokeDasharray="2,3"
+                      />
+                      <rect
+                        x={cx - padWPx / 3}
+                        y={cy - padHPx / 3}
+                        width={(padWPx * 2) / 3}
+                        height={(padHPx * 2) / 3}
+                        fill="none"
+                        stroke="#ef4444"
+                        strokeWidth="0.5"
+                        strokeDasharray="1,1"
+                      />
+                    </g>
+
+                    {/* Dynamic Labeling */}
+                    <text
+                      x={cx}
+                      y={cy + padHPx / 2 + 13}
+                      fill={isSelected ? "#facc15" : labelTextFill}
+                      fontSize="9"
+                      fontWeight="bold"
+                      fontFamily="monospace"
+                      textAnchor="middle"
+                      className="pointer-events-none select-none font-bold"
+                    >
+                      {baseType} ({(footing.width / 1000).toFixed(1)}m)
+                    </text>
                   </g>
                 );
               })}
@@ -1970,6 +2096,49 @@ EOF`;
                         </div>
                       </div>
                     )}
+
+                    {/* Dynamic Footing pad base parameters inside Column inspector */}
+                    {(() => {
+                      const footing = designFooting(
+                        activeCol,
+                        beams,
+                        slabs,
+                        gridLines,
+                        project.materials,
+                        columns,
+                        levels
+                      );
+                      if (!footing) return null;
+                      
+                      return (
+                        <div className={`p-2.5 rounded border text-[10.5px] space-y-1.5 ${
+                          footing.status === "PASS"
+                            ? "bg-[#1e293b] border-[#3b82f6]/30 text-[#60a5fa]"
+                            : "bg-[#3c1e22] border-[#ef4444]/30 text-[#f87171]"
+                        }`}>
+                          <div className="flex justify-between font-bold font-mono bg-blue-950/20 px-1 py-0.5 rounded">
+                            <span className="font-bold flex items-center gap-1">🧱 Pad Foundation Design:</span>
+                            <span className={`px-1.5 py-0.5 rounded-sm uppercase text-[9px] font-extrabold ${
+                              footing.status === "PASS" ? "bg-[#3b82f6] text-white" : "bg-red-600 text-white"
+                            }`}>
+                              {footing.status}
+                            </span>
+                          </div>
+                          <p className="text-[10px] leading-snug text-[#eaeaea] font-mono font-bold">
+                            Soil Bearing Check: {footing.actualBearingPressure} kN/m² (SBC: {footing.safeBearingCapacity} kN/m²)
+                          </p>
+                          <p className="text-[9.5px] leading-snug text-[#aaaaaa]">
+                            {footing.message}
+                          </p>
+                          <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-[#3c3c3c]/50 text-[10px] font-mono mt-1.5">
+                            <div>Dimension: <strong className="text-white">{(footing.width / 1000).toFixed(1)}m x {(footing.length / 1000).toFixed(1)}m</strong></div>
+                            <div>Thickness: <strong className="text-white">{footing.thickness} mm</strong></div>
+                            <div>Bars (Mesh): <strong className="text-[#facc15]">Y{footing.barSize} @ {footing.barSpacing} c/c</strong></div>
+                            <div>Steel Weight: <strong className="text-white">{footing.rebarWeightKg.toFixed(1)} kg</strong></div>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
 
