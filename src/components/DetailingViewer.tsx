@@ -668,6 +668,104 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
   const [activeSheetIndex, setActiveSheetIndex] = useState<number>(1);
   const [showPrintIframeModal, setShowPrintIframeModal] = useState<boolean>(false);
   const [cadBackground, setCadBackground] = useState<"cad" | "paper">("paper");
+
+  // Interactive Title Block customizable field states
+  const [titleBlockClient, setTitleBlockClient] = useState<string>("MR. ABDULRASHEED NUNU");
+  const [titleBlockClientSub, setTitleBlockClientSub] = useState<string>("76 BABATUNDE IDIAGBON, TANKE, ILORIN.");
+  const [titleBlockProject, setTitleBlockProject] = useState<string>("COMMERCIAL BUILDING");
+  const [titleBlockCompany, setTitleBlockCompany] = useState<string>("EVOLACE INFRATECH");
+  const [titleBlockAddress, setTitleBlockAddress] = useState<string>("15, Abikan Estate, Ilorin, Kwara State");
+  const [titleBlockPhone, setTitleBlockPhone] = useState<string>("TEL. 0802 529 5988");
+  const [titleBlockEmail, setTitleBlockEmail] = useState<string>("evolaceinfatech@gmail.com");
+  const [titleBlockDesignedBy, setTitleBlockDesignedBy] = useState<string>("Toyyib Yusuf");
+  const [titleBlockCheckedBy, setTitleBlockCheckedBy] = useState<string>("Abdulmuhaymin Olalekan");
+  const [titleBlockDate, setTitleBlockDate] = useState<string>("MAY, 2022");
+  const [titleBlockScale, setTitleBlockScale] = useState<string>("NTS");
+  const [titleBlockStartPage, setTitleBlockStartPage] = useState<number>(5);
+  const [titleBlockRevisions, setTitleBlockRevisions] = useState<Array<{ date: string; desc: string; aprvd: string }>>([
+    { date: "MAY, 2022", desc: "ISSUED FOR CONSTRUCTION", aprvd: "T.Y." },
+    { date: "JUN, 2022", desc: "ENGINEERING REVIEW APPROVED", aprvd: "A.O." },
+    { date: "", desc: "", aprvd: "" },
+    { date: "", desc: "", aprvd: "" },
+    { date: "", desc: "", aprvd: "" },
+  ]);
+  const [showTitleBlockEditor, setShowTitleBlockEditor] = useState<boolean>(true);
+  const [titleBlockEditorActiveTab, setTitleBlockEditorActiveTab] = useState<string>("client");
+
+  // Multi-field update helpers
+  const handleRevisionChange = (index: number, key: 'date' | 'desc' | 'aprvd', value: string) => {
+    setTitleBlockRevisions(prev => {
+      const next = [...prev];
+      next[index] = { ...next[index], [key]: value };
+      return next;
+    });
+  };
+
+  const loadEvolacePreset = () => {
+    setTitleBlockClient("MR. ABDULRASHEED NUNU");
+    setTitleBlockClientSub("76 BABATUNDE IDIAGBON, TANKE, ILORIN.");
+    setTitleBlockProject("COMMERCIAL BUILDING");
+    setTitleBlockCompany("EVOLACE INFRATECH");
+    setTitleBlockAddress("15, Abikan Estate, Ilorin, Kwara State");
+    setTitleBlockPhone("TEL. 0802 529 5988");
+    setTitleBlockEmail("evolaceinfatech@gmail.com");
+    setTitleBlockDesignedBy("Toyyib Yusuf");
+    setTitleBlockCheckedBy("Abdulmuhaymin Olalekan");
+    setTitleBlockDate("MAY, 2022");
+    setTitleBlockScale("NTS");
+    setTitleBlockStartPage(5);
+    setTitleBlockRevisions([
+      { date: "MAY, 2022", desc: "ISSUED FOR CONSTRUCTION", aprvd: "T.Y." },
+      { date: "JUN, 2022", desc: "ENGINEERING REVIEW APPROVED", aprvd: "A.O." },
+      { date: "", desc: "", aprvd: "" },
+      { date: "", desc: "", aprvd: "" },
+      { date: "", desc: "", aprvd: "" },
+    ]);
+  };
+
+  const loadApexPreset = () => {
+    setTitleBlockClient("DR. AMINU KABIRU");
+    setTitleBlockClientSub("KANO METROPOLIS, NIGERIA");
+    setTitleBlockProject("RESIDENTIAL COMPLEX FLATS");
+    setTitleBlockCompany("APEX ENGINEERING GROUP");
+    setTitleBlockAddress("Plot 104, Ring Road, Kano");
+    setTitleBlockPhone("TEL. 0803 700 8000");
+    setTitleBlockEmail("contact@apexeng.com");
+    setTitleBlockDesignedBy("Aminu K.");
+    setTitleBlockCheckedBy("Yusuf T.");
+    setTitleBlockDate("OCT, 2024");
+    setTitleBlockScale("1:50");
+    setTitleBlockStartPage(1);
+    setTitleBlockRevisions([
+      { date: "OCT, 2024", desc: "INITIAL DRAFTING", aprvd: "A.K." },
+      { date: "NOV, 2024", desc: "STRUCTURAL APPROVED", aprvd: "Y.T." },
+      { date: "", desc: "", aprvd: "" },
+      { date: "", desc: "", aprvd: "" },
+      { date: "", desc: "", aprvd: "" },
+    ]);
+  };
+
+  const clearAllFields = () => {
+    setTitleBlockClient("");
+    setTitleBlockClientSub("");
+    setTitleBlockProject("");
+    setTitleBlockCompany("");
+    setTitleBlockAddress("");
+    setTitleBlockPhone("");
+    setTitleBlockEmail("");
+    setTitleBlockDesignedBy("");
+    setTitleBlockCheckedBy("");
+    setTitleBlockDate("");
+    setTitleBlockScale("");
+    setTitleBlockStartPage(1);
+    setTitleBlockRevisions([
+      { date: "", desc: "", aprvd: "" },
+      { date: "", desc: "", aprvd: "" },
+      { date: "", desc: "", aprvd: "" },
+      { date: "", desc: "", aprvd: "" },
+      { date: "", desc: "", aprvd: "" },
+    ]);
+  };
   
   // Compilation and cache states
   const [compiledData, setCompiledData] = useState<CompiledData | null>(null);
@@ -1123,74 +1221,117 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
     }
   };
 
-  // Reusable Elegant Title Block following the exact style of EVOLACE INFRATECH in GA.pdf
+  // Reusable Elegant Title Block following the exact style of EVOLACE INFRATECH in ga.pdf
   const renderCADTitleBlock = (dwgTitle: string, pageNo: string, isCadView: boolean) => {
     const isDark = isCadView && (cadBackground === "cad");
-    const borderStyle = isDark ? "border-[#00ffff]/20" : "border-[#1e293b]/70";
-    const textPrimary = isDark ? "text-[#00ffff]" : "text-[#1e293b]";
-    const textGray = isDark ? "text-gray-400" : "text-gray-600";
+    const borderStyle = isDark ? "border-cyan-500/30" : "border-slate-800";
+    const cellBorder = isDark ? "border-cyan-500/20" : "border-slate-700";
+    const subBorder = isDark ? "border-cyan-500/10" : "border-slate-300";
+    const textPrimary = isDark ? "text-cyan-400" : "text-[#1a2e7c]";
     const textWhite = isDark ? "text-white" : "text-black";
+    const bgBlock = isDark ? "bg-black" : "bg-white";
+
+    const calcPageNo = (pageStr: string) => {
+      const pageNum = parseInt(pageStr);
+      if (isNaN(pageNum)) return pageStr;
+      const finalNum = pageNum + titleBlockStartPage - 1;
+      return finalNum < 10 ? `0${finalNum}` : `${finalNum}`;
+    };
 
     return (
       <div className={`mt-auto shrink-0 border-t-2 ${borderStyle} pt-2 font-mono text-[9px]`}>
-        <div className="grid grid-cols-12 gap-0.5 border border-collapse border-slate-400 text-left">
+        <div className={`flex flex-row items-stretch border ${borderStyle} ${bgBlock} rounded overflow-hidden h-[58px]`}>
           
-          {/* REVISIONS TABLE */}
-          <div className="col-span-3 border-r border-slate-400 p-1 flex flex-col justify-between h-[52px]">
-            <div className="text-[7px] font-bold text-gray-500 uppercase border-b border-dashed border-slate-400 pb-0.5 flex justify-between">
-              <span>REVISIONS</span>
-              <span>DATE</span>
+          {/* 1. REVISIONS BLOCK (20% Width) */}
+          <div className={`w-[21%] border-r ${cellBorder} flex flex-col justify-start h-full text-[6.5px]`}>
+            <div className={`text-center font-bold border-b ${subBorder} py-0.5 select-none text-[7px] text-gray-500 uppercase`}>REVISION</div>
+            <div className={`grid grid-cols-12 border-b ${subBorder} font-bold text-[6px] text-gray-400 select-none text-center`}>
+              <div className={`col-span-3 border-r ${subBorder}`}>DATE</div>
+              <div className={`col-span-6 border-r ${subBorder}`}>DESCRIPTION</div>
+              <div className="col-span-3">APRVD.</div>
             </div>
-            <div className="text-[7px] space-y-0.5 leading-none overflow-hidden text-gray-400">
-              <div className="flex justify-between"><span>01 ISSUED FOR CONSTRUCTION</span> <span>05/2026</span></div>
-              <div className="flex justify-between"><span>02 ENG REVIEW APPROVED</span> <span>06/2026</span></div>
+            <div className="flex-1 flex flex-col justify-between overflow-hidden py-0.5">
+              {titleBlockRevisions.map((rev, rIdx) => (
+                <div key={`rev-row-${rIdx}`} className={`grid grid-cols-12 text-[5.8px] leading-[8px] text-center text-gray-400 font-sans ${rIdx < titleBlockRevisions.length - 1 ? `border-b ${subBorder}` : ""}`}>
+                  <div className={`col-span-3 border-r ${subBorder} truncate px-0.5 h-[8px]`}>{rev.date || <span className="opacity-0">-</span>}</div>
+                  <div className={`col-span-6 border-r ${subBorder} text-left truncate px-1 h-[8px]`}>{rev.desc || <span className="opacity-0">-</span>}</div>
+                  <div className="col-span-3 truncate px-0.5 h-[8px]">{rev.aprvd || <span className="opacity-0">-</span>}</div>
+                </div>
+              ))}
             </div>
           </div>
 
-          {/* CLIENT DETAILS */}
-          <div className="col-span-3 border-r border-slate-400 p-1.5 flex flex-col justify-center h-[52px] leading-tight select-text">
-            <span className="text-[7.5px] font-bold text-gray-500 uppercase block select-none">CLIENT :</span>
-            <strong className={`text-[10px] font-bold truncate block ${textWhite}`}>
-              {project.client || "MR. ABDULRASHEED NUNU"}
-            </strong>
-            <span className="text-[7px] font-mono text-zinc-500 truncate block uppercase">
-              76 BABATUNDE IDIAGBON, TANKE, ILORIN.
-            </span>
-          </div>
-
-          {/* PROJECT DESCRIPTION */}
-          <div className="col-span-2 border-r border-slate-400 p-1 flex flex-col justify-center h-[52px] leading-tight select-text">
-            <span className="text-[7.5px] font-bold text-gray-500 block select-none">PROJECT:</span>
-            <span className={`text-[8.5px] font-black truncate block uppercase tracking-tight text-red-500`}>
-              COMMERCIAL BUILDING
-            </span>
-            <span className={`text-[7px] truncate block font-semibold ${textGray}`}>
-              {dwgTitle}
-            </span>
-          </div>
-
-          {/* STRUCTURAL ENGINEER SEAL */}
-          <div className="col-span-2 border-r border-slate-400 p-1 flex flex-col justify-center items-start h-[52px] leading-none">
-            <strong className="text-red-600 text-[9px] font-black tracking-tight block">EVOLACE INFRATECH</strong>
-            <span className="text-[6px] text-gray-400 block mt-0.5 font-sans leading-relaxed">
-              15, Abikan Estate, Ilorin, Kwara State<br />
-              evolaceinfratech@gmail.com
-            </span>
-          </div>
-
-          {/* CAD DOCUMENT STATS */}
-          <div className="col-span-2 p-1 flex flex-col justify-between h-[52px] text-center bg-zinc-900/10">
-            <div className="grid grid-cols-2 gap-0.5 text-[6.5px] text-gray-500 uppercase font-mono leading-none border-b border-slate-400 pb-0.5">
-              <span className="border-r border-slate-400 pb-0.5">DESIGN</span>
-              <span>CHECK</span>
+          {/* 2. CLIENT BLOCK (26% Width) */}
+          <div className={`w-[25%] border-r ${cellBorder} p-1 h-full flex flex-col justify-between text-left`}>
+            <span className="text-[6.5px] font-bold text-gray-500 uppercase block select-none leading-none">CLIENT :</span>
+            <div className="flex-1 flex flex-col justify-center leading-tight">
+              <strong className={`text-[9.5px] font-extrabold uppercase block tracking-wide ${textWhite} truncate`}>
+                {titleBlockClient || "MR. ABDULRASHEED NUNU"}
+              </strong>
+              {titleBlockClientSub && (
+                <span className={`text-[6px] block truncate font-medium ${isDark ? "text-zinc-400" : "text-zinc-500"} mt-0.5 uppercase`}>
+                  {titleBlockClientSub}
+                </span>
+              )}
             </div>
-            <div className="grid grid-cols-2 gap-0.5 text-[7px] text-gray-400 font-mono leading-none border-b border-slate-400 pb-0.5">
-              <span className="border-r border-slate-400 pb-0.5 truncate">Toyyib Y.</span>
-              <span className="truncate">Abdul. O.</span>
+          </div>
+
+          {/* 3. PROJECT & DETAIL TITLE (23% Width) */}
+          <div className={`w-[24%] border-r ${cellBorder} h-full flex flex-col justify-between text-center`}>
+            <div className={`border-b ${subBorder} flex items-center justify-center py-1 bg-red-600/5`}>
+              <span className="text-[8px] font-black text-red-600 tracking-wider uppercase truncate px-1">
+                {titleBlockProject || "COMMERCIAL BUILDING"}
+              </span>
             </div>
-            <div className="flex justify-between items-center text-[8px] font-black pt-0.5 leading-none">
-              <span className="text-gray-500">PAGE:</span>
-              <span className={`text-red-500 text-[10px]`}>{pageNo}</span>
+            <div className="flex-1 flex items-center justify-center px-1">
+              <span className={`text-[7.5px] font-bold tracking-normal uppercase leading-tight ${textWhite} line-clamp-2`}>
+                {dwgTitle}
+              </span>
+            </div>
+          </div>
+
+          {/* 4. COMPANY LOGO & CONTACT INFO (18% Width) */}
+          <div className={`w-[18%] border-r ${cellBorder} p-1 h-full flex flex-col justify-between text-left`}>
+            <div className="flex items-center gap-1 shrink-0">
+              <div className={`w-4 h-4 bg-[#213583] rounded flex items-center justify-center shrink-0`}>
+                <svg viewBox="0 0 24 24" fill="none" className="w-3.5 h-3.5 text-white" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                  <path d="M4 18L12 10H16L8 18H4Z M8 14L16 6H20L12 14H8Z" fill="currentColor"/>
+                </svg>
+              </div>
+              <span className={`text-[7.5px] font-black uppercase tracking-tighter text-[#213583] ${isDark ? "text-cyan-400" : "text-[#213583]"} truncate flex-1`}>
+                {titleBlockCompany}
+              </span>
+            </div>
+            <div className="flex-1 flex flex-col justify-end text-[5.5px] leading-[7.5px] text-gray-500 mt-0.5">
+              <span className="truncate block select-none">{titleBlockAddress}</span>
+              <span className="truncate block select-none">{titleBlockPhone}</span>
+              <span className="truncate block select-none">{titleBlockEmail}</span>
+            </div>
+          </div>
+
+          {/* 5. STATS METADATA GRID (12% Width) */}
+          <div className="w-[12%] flex flex-col justify-between h-full text-[5.8px]">
+            <div className={`flex border-b ${subBorder} h-[11.5px] items-center`}>
+              <span className="w-[48%] pl-1 font-bold text-gray-500 select-none uppercase truncate">DESIGNED BY</span>
+              <span className={`w-[52%] border-l ${subBorder} pl-1 font-bold truncate ${isDark ? "text-zinc-300" : "text-zinc-800"}`}>{titleBlockDesignedBy}</span>
+            </div>
+            <div className={`flex border-b ${subBorder} h-[11.5px] items-center`}>
+              <span className="w-[48%] pl-1 font-bold text-gray-500 select-none uppercase truncate">CHECKED BY</span>
+              <span className={`w-[52%] border-l ${subBorder} pl-1 font-bold truncate ${isDark ? "text-zinc-300" : "text-zinc-800"}`}>{titleBlockCheckedBy}</span>
+            </div>
+            <div className={`flex border-b ${subBorder} h-[11.5px] items-center`}>
+              <span className="w-[48%] pl-1 font-bold text-gray-500 select-none uppercase truncate">DATE</span>
+              <span className={`w-[52%] border-l ${subBorder} pl-1 font-bold truncate ${isDark ? "text-zinc-300" : "text-zinc-800"}`}>{titleBlockDate}</span>
+            </div>
+            <div className={`flex border-b ${subBorder} h-[11.5px] items-center`}>
+              <span className="w-[48%] pl-1 font-bold text-gray-500 select-none uppercase truncate">SCALE</span>
+              <span className={`w-[52%] border-l ${subBorder} pl-1 font-bold truncate ${isDark ? "text-zinc-300" : "text-zinc-800"}`}>{titleBlockScale}</span>
+            </div>
+            <div className="flex h-[11.5px] items-center font-bold">
+              <span className="w-[48%] pl-1 text-gray-500 select-none uppercase truncate">PAGE</span>
+              <span className={`w-[52%] border-l ${subBorder} pl-1 text-[8.5px] font-black text-red-600`}>
+                {calcPageNo(pageNo)}
+              </span>
             </div>
           </div>
 
@@ -2215,6 +2356,19 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
             </button>
           </div>
 
+          {/* Toggle Interactive Title Block Editor */}
+          <button
+            onClick={() => setShowTitleBlockEditor(prev => !prev)}
+            className={`px-3 py-1.5 rounded text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition-all w-full sm:w-auto cursor-pointer border ${
+              showTitleBlockEditor
+                ? "bg-cyan-950 text-cyan-400 border-cyan-800/60 shadow-[0_0_10px_rgba(34,211,238,0.15)]"
+                : "bg-zinc-800 hover:bg-zinc-750 text-zinc-350 border-zinc-700"
+            }`}
+            title="Toggle Title Block customizable fields side panel editor live"
+          >
+            <span>📐 EDIT TITLE FIELDS</span>
+          </button>
+
           {/* Master Booklet Print Button */}
           <button
             onClick={handlePrint}
@@ -2243,50 +2397,308 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
         </div>
       </div>
 
-      {/* DETAILED ACTIVE COMPONENT WINDOW ON SCREEN PREVIEW (NO MEDDLING ON PRINT) */}
-      <div className="print:hidden w-full flex flex-col items-center bg-zinc-900 border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-xl relative min-h-[500px]">
+      {/* DETAILED ACTIVE COMPONENT WINDOW ON SCREEN PREVIEW (NO MEDDLING ON PRINT) WITH INTEGRATED SIDEBAR EDIT PANEL */}
+      <div className="print:hidden w-full flex flex-col lg:flex-row gap-6 items-stretch no-print">
         
-        {/* Navigation arrow buttons overlay on screen limits */}
-        <div className="absolute top-1/2 left-2 shrink-0 -translate-y-1/2 z-10">
-          <button
-            onClick={() => setActiveSheetIndex(prev => Math.max(1, prev - 1))}
-            disabled={activeSheetIndex === 1}
-            className={`p-2.5 rounded-full bg-slate-950/75 border border-zinc-800 text-slate-400 hover:text-white transition-all ${
-              activeSheetIndex === 1 ? "opacity-30 cursor-not-allowed" : "hover:bg-slate-800 active:scale-90 cursor-pointer"
-            }`}
-          >
-            <ChevronLeft className="w-5 h-5" />
-          </button>
-        </div>
+        {/* INTERACTIVE TITLE BLOCK SIDE PANEL CUSTOMIZER */}
+        {showTitleBlockEditor && (
+          <div className="w-full lg:w-[350px] shrink-0 bg-[#141415] p-5 rounded-2xl border border-zinc-800/80 flex flex-col gap-4 text-left font-mono shadow-2xl relative select-text">
+            <div>
+              <h3 className="text-zinc-100 text-xs font-black uppercase tracking-wider flex items-center justify-between select-none">
+                <span>📐 TITLE BLOCK CUSTOMIZER</span>
+                <button 
+                  onClick={clearAllFields} 
+                  className="text-[9px] text-zinc-500 hover:text-red-400 border border-zinc-850 hover:border-red-950 px-1.5 py-0.5 rounded cursor-pointer transition-all font-mono"
+                  title="Wipe all values in the form"
+                >
+                  CLEAR ALL
+                </button>
+              </h3>
+              <p className="text-[10px] text-zinc-500 leading-relaxed mt-1 select-none">
+                Update CAD details dynamically. All changes are propagated instantly to the bottom sheet title blocks and full landscape booklet exports.
+              </p>
+            </div>
 
-        <div className="absolute top-1/2 right-2 shrink-0 -translate-y-1/2 z-10">
-          <button
-            onClick={() => setActiveSheetIndex(prev => Math.min(sheets.length, prev + 1))}
-            disabled={activeSheetIndex === sheets.length}
-            className={`p-2.5 rounded-full bg-slate-950/75 border border-zinc-800 text-slate-400 hover:text-white transition-all ${
-              activeSheetIndex === sheets.length ? "opacity-30 cursor-not-allowed" : "hover:bg-slate-800 active:scale-90 cursor-pointer"
-            }`}
-          >
-            <ChevronRight className="w-5 h-5" />
-          </button>
-        </div>
+            {/* Template Presets */}
+            <div className="bg-zinc-950/80 p-2.5 rounded-xl border border-zinc-850 flex flex-col gap-1.5">
+              <div className="text-[9px] font-bold text-zinc-500 uppercase select-none tracking-wider">FOUNDRY PRESET TEMPLATES:</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button 
+                  onClick={loadEvolacePreset} 
+                  className="px-2 py-1.5 bg-sky-950/40 hover:bg-sky-900/60 text-sky-400 text-[9.5px] border border-sky-850 rounded transition-all cursor-pointer font-bold truncate tracking-tight uppercase"
+                  title="Initialize values from reference Evolace Infratech PDF"
+                >
+                  📂 EVOLACE PRESET
+                </button>
+                <button 
+                  onClick={loadApexPreset} 
+                  className="px-2 py-1.5 bg-emerald-950/40 hover:bg-emerald-900/60 text-emerald-400 text-[9.5px] border border-emerald-850 rounded transition-all cursor-pointer font-bold truncate tracking-tight uppercase"
+                  title="Initialize sample Apex Engineering template"
+                >
+                  📂 APEX TEMPLATE
+                </button>
+              </div>
+            </div>
 
-        {/* Display Title Info Badge */}
-        <div className="mb-4 text-center select-none">
-          <span className="px-2.5 py-1 bg-yellow-500/10 border border-yellow-500/30 rounded-full text-[9px] font-mono leading-none text-yellow-500 uppercase font-black">
-            🔴 Active Drawing Viewer Window - Sheet {sheets.find(s => s.sn === activeSheetIndex)?.no} of {sheets.length}
-          </span>
-          <h4 className="text-sm font-extrabold font-mono text-stone-200 mt-1.5 uppercase tracking-wider">
-            {sheets.find(s => s.sn === activeSheetIndex)?.title}
-          </h4>
-        </div>
+            {/* Tab navigation headers */}
+            <div className="grid grid-cols-4 gap-0.5 bg-zinc-950 p-0.5 rounded border border-zinc-850/80">
+              <button 
+                onClick={() => setTitleBlockEditorActiveTab("client")}
+                className={`py-1 rounded text-[9px] font-black transition-all truncate border cursor-pointer ${titleBlockEditorActiveTab === "client" ? "bg-zinc-900 text-cyan-400 border-cyan-800/20" : "text-zinc-500 border-transparent hover:text-zinc-300"}`}
+              >
+                👤 CLIENT
+              </button>
+              <button 
+                onClick={() => setTitleBlockEditorActiveTab("company")}
+                className={`py-1 rounded text-[9px] font-black transition-all truncate border cursor-pointer ${titleBlockEditorActiveTab === "company" ? "bg-zinc-900 text-cyan-400 border-cyan-800/20" : "text-zinc-500 border-transparent hover:text-zinc-300"}`}
+              >
+                🏢 COMPANY
+              </button>
+              <button 
+                onClick={() => setTitleBlockEditorActiveTab("stats")}
+                className={`py-1 rounded text-[9px] font-black transition-all truncate border cursor-pointer ${titleBlockEditorActiveTab === "stats" ? "bg-zinc-900 text-cyan-400 border-cyan-800/20" : "text-zinc-500 border-transparent hover:text-zinc-300"}`}
+              >
+                📊 STATS
+              </button>
+              <button 
+                onClick={() => setTitleBlockEditorActiveTab("revisions")}
+                className={`py-1 rounded text-[9px] font-black transition-all truncate border cursor-pointer ${titleBlockEditorActiveTab === "revisions" ? "bg-zinc-900 text-cyan-400 border-cyan-800/20" : "text-zinc-500 border-transparent hover:text-zinc-300"}`}
+              >
+                🔄 REVISIONS
+              </button>
+            </div>
 
-        {/* Sheet workspace drawer */}
-        <div className="w-full flex justify-center max-w-full overflow-x-auto p-1 py-1.5 scrollbar-thin">
-          <div className="w-[880px] max-w-full shrink-0">
-            {drawRequiredSheet(activeSheetIndex, false)}
+            {/* Tab Body Contents */}
+            <div className="flex-1 flex flex-col gap-3 min-h-[190px]">
+              {titleBlockEditorActiveTab === "client" && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">Business Client Name</label>
+                    <input 
+                      type="text" 
+                      value={titleBlockClient}
+                      onChange={(e) => setTitleBlockClient(e.target.value)}
+                      placeholder="e.g. MR. ABDULRASHEED NUNU"
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-700 focus:outline-none focus:border-cyan-500/50"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">Client Address / Line 2</label>
+                    <input 
+                      type="text" 
+                      value={titleBlockClientSub}
+                      onChange={(e) => setTitleBlockClientSub(e.target.value)}
+                      placeholder="e.g. 76 BABATUNDE IDIAGBON, TANKE, ILORIN."
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-700 focus:outline-none focus:border-cyan-500/50"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">Project Structure Name</label>
+                    <input 
+                      type="text" 
+                      value={titleBlockProject}
+                      onChange={(e) => setTitleBlockProject(e.target.value)}
+                      placeholder="e.g. COMMERCIAL BUILDING"
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-700 focus:outline-none focus:border-cyan-500/50"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {titleBlockEditorActiveTab === "company" && (
+                <div className="space-y-2.5">
+                  <div>
+                    <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">Enterprise Name</label>
+                    <input 
+                      type="text" 
+                      value={titleBlockCompany}
+                      onChange={(e) => setTitleBlockCompany(e.target.value)}
+                      placeholder="e.g. EVOLACE INFRATECH"
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-700 focus:outline-none focus:border-cyan-500/50"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">Enterprise Postal Address</label>
+                    <textarea 
+                      value={titleBlockAddress}
+                      onChange={(e) => setTitleBlockAddress(e.target.value)}
+                      placeholder="15, Abikan Estate, Ilorin, Kwara State"
+                      rows={2}
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-700 focus:outline-none focus:border-cyan-500/50 font-mono resize-none leading-relaxed"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">Telephone</label>
+                      <input 
+                        type="text" 
+                        value={titleBlockPhone}
+                        onChange={(e) => setTitleBlockPhone(e.target.value)}
+                        placeholder="TEL. 0802 529 5988"
+                        className="w-full bg-zinc-950 border border-zinc-800 rounded px-2 py-1 text-[11px] text-zinc-100 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">E-mail</label>
+                      <input 
+                        type="text" 
+                        value={titleBlockEmail}
+                        onChange={(e) => setTitleBlockEmail(e.target.value)}
+                        placeholder="evolaceinfratech@gmail.com"
+                        className="w-full bg-zinc-950 border border-zinc-800 rounded px-2 py-1 text-[11px] text-zinc-100 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {titleBlockEditorActiveTab === "stats" && (
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">Designed By</label>
+                      <input 
+                        type="text" 
+                        value={titleBlockDesignedBy}
+                        onChange={(e) => setTitleBlockDesignedBy(e.target.value)}
+                        placeholder="Toyyib Yusuf"
+                        className="w-full bg-zinc-950 border border-zinc-800 rounded px-2 py-1.5 text-xs text-zinc-100 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">Checked By</label>
+                      <input 
+                        type="text" 
+                        value={titleBlockCheckedBy}
+                        onChange={(e) => setTitleBlockCheckedBy(e.target.value)}
+                        placeholder="Abdulmuhaymin"
+                        className="w-full bg-zinc-950 border border-zinc-800 rounded px-2 py-1.5 text-xs text-zinc-100 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">Date String</label>
+                      <input 
+                        type="text" 
+                        value={titleBlockDate}
+                        onChange={(e) => setTitleBlockDate(e.target.value)}
+                        placeholder="MAY, 2022"
+                        className="w-full bg-zinc-950 border border-zinc-800 rounded px-2 py-1.5 text-xs text-zinc-100 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">Drawing Scale</label>
+                      <input 
+                        type="text" 
+                        value={titleBlockScale}
+                        onChange={(e) => setTitleBlockScale(e.target.value)}
+                        placeholder="NTS"
+                        className="w-full bg-zinc-950 border border-zinc-800 rounded px-2 py-1.5 text-xs text-zinc-100 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">Starting Page Code (Offset Index)</label>
+                    <input 
+                      type="number" 
+                      value={titleBlockStartPage}
+                      min={1}
+                      onChange={(e) => setTitleBlockStartPage(Math.max(1, parseInt(e.target.value) || 1))}
+                      className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-cyan-500/50"
+                    />
+                    <span className="text-[9px] text-zinc-650 block mt-1 leading-normal select-none">
+                      Offset pages dynamically: Sheet 01 becomes Page "{titleBlockStartPage < 10 ? `0${titleBlockStartPage}` : titleBlockStartPage}".
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {titleBlockEditorActiveTab === "revisions" && (
+                <div className="space-y-1.5 max-h-[220px] overflow-y-auto pr-1">
+                  <div className="grid grid-cols-12 gap-1 text-[8.5px] font-bold text-zinc-500 uppercase select-none text-center">
+                    <span className="col-span-3 text-left">DATE</span>
+                    <span className="col-span-6 text-left">DESCRIPTION</span>
+                    <span className="col-span-3">APRVD.</span>
+                  </div>
+                  {titleBlockRevisions.map((rev, idx) => (
+                    <div key={`edit-rev-${idx}`} className="grid grid-cols-12 gap-1.5 items-center">
+                      <input 
+                        type="text" 
+                        value={rev.date}
+                        onChange={(e) => handleRevisionChange(idx, "date", e.target.value)}
+                        placeholder="05/2022"
+                        className="col-span-3 bg-zinc-950 border border-zinc-850 rounded px-1.5 py-1 text-[10px] text-zinc-100 font-sans text-center focus:outline-none focus:border-cyan-500/30"
+                      />
+                      <input 
+                        type="text" 
+                        value={rev.desc}
+                        onChange={(e) => handleRevisionChange(idx, "desc", e.target.value)}
+                        placeholder="ISSUED FOR CONSTR."
+                        className="col-span-6 bg-zinc-950 border border-zinc-850 rounded px-1.5 py-1 text-[10px] text-zinc-100 font-sans focus:outline-none focus:border-cyan-500/30"
+                      />
+                      <input 
+                        type="text" 
+                        value={rev.aprvd}
+                        onChange={(e) => handleRevisionChange(idx, "aprvd", e.target.value)}
+                        placeholder="T.Y."
+                        className="col-span-3 bg-zinc-950 border border-zinc-850 rounded px-1.5 py-1 text-[10px] text-zinc-100 font-sans text-center focus:outline-none focus:border-cyan-500/30"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
+        )}
+
+        {/* ACTIVE PORTFOLIO SHEET SCREEN VIEWER */}
+        <div className="flex-1 min-w-0 flex flex-col items-center bg-[#18181b] border border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-xl relative min-h-[500px]">
+          
+          {/* Navigation arrow buttons overlay on screen limits */}
+          <div className="absolute top-1/2 left-2 shrink-0 -translate-y-1/2 z-10">
+            <button
+              onClick={() => setActiveSheetIndex(prev => Math.max(1, prev - 1))}
+              disabled={activeSheetIndex === 1}
+              className={`p-2.5 rounded-full bg-slate-950/75 border border-zinc-800 text-slate-400 hover:text-white transition-all ${
+                activeSheetIndex === 1 ? "opacity-30 cursor-not-allowed" : "hover:bg-slate-800 active:scale-90 cursor-pointer"
+              }`}
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="absolute top-1/2 right-2 shrink-0 -translate-y-1/2 z-10">
+            <button
+              onClick={() => setActiveSheetIndex(prev => Math.min(sheets.length, prev + 1))}
+              disabled={activeSheetIndex === sheets.length}
+              className={`p-2.5 rounded-full bg-slate-950/75 border border-zinc-800 text-slate-400 hover:text-white transition-all ${
+                activeSheetIndex === sheets.length ? "opacity-30 cursor-not-allowed" : "hover:bg-slate-800 active:scale-90 cursor-pointer"
+              }`}
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Display Title Info Badge */}
+          <div className="mb-4 text-center select-none">
+            <span className="px-2.5 py-1 bg-yellow-500/10 border border-yellow-500/30 rounded-full text-[9px] font-mono leading-none text-yellow-500 uppercase font-black">
+              🔴 Active Drawing Viewer Window - Sheet {sheets.find(s => s.sn === activeSheetIndex)?.no} of {sheets.length}
+            </span>
+            <h4 className="text-sm font-extrabold font-mono text-stone-200 mt-1.5 uppercase tracking-wider">
+              {sheets.find(s => s.sn === activeSheetIndex)?.title}
+            </h4>
+          </div>
+
+          {/* Sheet workspace drawer */}
+          <div className="w-full flex justify-center max-w-full overflow-x-auto p-1 py-1.5 scrollbar-thin">
+            <div className="w-[880px] max-w-full shrink-0">
+              {drawRequiredSheet(activeSheetIndex, false)}
+            </div>
+          </div>
+
         </div>
+
       </div>
 
       {/* PRINT-ONLY COMPILATION BOOKLET PORT (TOTALLY HIDDEN ON STANDARD SCREEN VIEWPORT, VISIBLE ONLY FOR PRINT) */}
