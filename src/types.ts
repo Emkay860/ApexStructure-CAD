@@ -98,6 +98,7 @@ export interface MaterialProperties {
   coverColumn: number; // mm (normally 30mm or 35mm in Nigeria due to weather/corrosion)
   coverBeam: number; // mm (normally 25mm)
   coverSlab: number; // mm (normally 20mm)
+  bearingCapacity?: number; // Safe Soil Bearing Capacity (kN/m²)
 }
 
 export interface MarketRates {
@@ -146,6 +147,28 @@ export interface ColumnCalcResult {
   concreteVolume: number; // m³
   rebarWeightKg: number; // kg
   formworkArea: number; // m²
+  status: "PASS" | "FAIL";
+  message: string;
+}
+
+export interface FootingCalcResult {
+  width: number; // mm
+  length: number; // mm
+  thickness: number; // mm
+  safeBearingCapacity: number; // kN/m²
+  actualBearingPressure: number; // kN/m²
+  requiredArea: number; // m²
+  providedArea: number; // m²
+  designMoment: number; // kNm
+  requiredSteelArea: number; // mm²/m
+  providedSteelArea: number; // mm²/m
+  barSize: number; // mm
+  barSpacing: number; // mm
+  concreteVolume: number; // m³
+  rebarWeightKg: number; // kg
+  punchingShearStress: number; // N/mm²
+  wideBeamShearStress: number; // N/mm²
+  concretePunchingCapacity: number; // N/mm²
   status: "PASS" | "FAIL";
   message: string;
 }

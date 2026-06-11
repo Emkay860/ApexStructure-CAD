@@ -992,6 +992,18 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
           chunkSize: colChunkSize
         });
       }
+
+      // Add Column Rebar Elevation Details sheet (multilevel column reinforcement)
+      for (let i = 0; i < colPageCount; i++) {
+        list.push({
+          key: `col_elevation_p${i}`,
+          category: "COLUMN_REBAR_ELEVATION_DETAILS",
+          levelId: fdnLevel.id,
+          title: `COLUMN MULTI-LEVEL REBAR DETAILED ELEVATION ${colPageCount > 1 ? `(SHEET ${i+1} OF ${colPageCount})` : ""}`,
+          chunkIndex: i,
+          chunkSize: colChunkSize
+        });
+      }
     }
 
     // RC Staircase details (kept as a standard constant detail sheet)
@@ -1029,24 +1041,6 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
             levelId: lvl.id,
             title: `${lvl.name.toUpperCase()} REINFORCEMENT GA LAYOUT`
           });
-        }
-
-        // Dynamic Columns Details page for this Level (only if columns exist on this specific level)
-        const lvlCols = project.columns.filter(c => getColLevelId(c) === lvl.id);
-        if (lvlCols.length > 0) {
-          const grpCols = groupLevelColumns(lvlCols, compiledData?.columns || {});
-          const colChunkSize = 2;
-          const colPageCount = Math.max(1, Math.ceil(grpCols.length / colChunkSize));
-          for (let i = 0; i < colPageCount; i++) {
-            list.push({
-              key: `col_details_${lvl.id}_p${i}`,
-              category: "COLUMN_FOUNDATION_DETAILS", // the renderer draws columns perfectly for any level
-              levelId: lvl.id,
-              title: `${lvl.name.toUpperCase()} COLUMN REBAR SECTIONS & DETAILS ${colPageCount > 1 ? `(SHEET ${i+1} OF ${colPageCount})` : ""}`,
-              chunkIndex: i,
-              chunkSize: colChunkSize
-            });
-          }
         }
 
         const lvlBeams = project.beams.filter(b => getBeamLevelId(b) === lvl.id);
@@ -1096,24 +1090,6 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
           levelId: roofLevel.id,
           title: "ROOF RING BEAM GENERAL ARRANGEMENT LAYOUT"
         });
-      }
-
-      // Roof columns detailing page (if columns exist on roof Level)
-      const lvlCols = project.columns.filter(c => getColLevelId(c) === roofLevel.id);
-      if (lvlCols.length > 0) {
-        const grpCols = groupLevelColumns(lvlCols, compiledData?.columns || {});
-        const colChunkSize = 2;
-        const colPageCount = Math.max(1, Math.ceil(grpCols.length / colChunkSize));
-        for (let i = 0; i < colPageCount; i++) {
-          list.push({
-            key: `roof_col_details_p${i}`,
-            category: "COLUMN_FOUNDATION_DETAILS",
-            levelId: roofLevel.id,
-            title: `ROOF PILLARS & REINFORCEMENT COLUMN DETAILS ${colPageCount > 1 ? `(SHEET ${i+1} OF ${colPageCount})` : ""}`,
-            chunkIndex: i,
-            chunkSize: colChunkSize
-          });
-        }
       }
 
       const lvlBeams = project.beams.filter(b => getBeamLevelId(b) === roofLevel.id);
@@ -1796,6 +1772,359 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
                   </div>
                 </div>
 
+              </div>
+            </div>
+          )}
+
+          {category === "COLUMN_REBAR_ELEVATION_DETAILS" && (
+            <div className="flex-1 flex flex-col justify-start text-left">
+              <div className="text-center mb-1">
+                <h3 className={`text-xs font-black uppercase tracking-wider ${isCad ? "text-cyan-400" : "text-blue-900"}`}>
+                  REBAR DETAILS: CONTINUOUS COLUMN ELEVATION & SPLICE DETAILS (SCALE 1:25)
+                </h3>
+              </div>
+
+              <div className="flex-1 grid grid-cols-2 gap-3 min-h-[290px]">
+                {columnsSlice.length > 0 ? (
+                  columnsSlice.map((colGroup, gIdx) => {
+                    const b = colGroup.width;
+                    const h = colGroup.depth;
+                    const barCount = colGroup.barCount;
+                    const barSize = colGroup.barSize;
+                    const linkSize = colGroup.linkSize;
+                    const linkSpacing = colGroup.linkSpacing;
+
+                    // Footing base width estimated from design rules or fall back
+                    const footingWidthLabel = b >= 300 ? "1.5m x 1.5m" : "1.2m x 1.2m";
+                    const footingThick = b >= 300 ? "350mm" : "300mm";
+
+                    return (
+                      <div key={colGroup.key} className={`border ${isCad ? "border-zinc-800 bg-zinc-950/20" : "border-slate-300 bg-white shadow-md"} rounded-xl p-3 flex flex-col justify-between font-mono relative overflow-hidden`}>
+                        <div className="border-b border-dashed border-zinc-700/25 pb-1 mb-1 flex justify-between items-center">
+                          <span className="px-2 py-0.5 bg-sky-500/10 text-sky-500 border border-sky-500/20 rounded text-[7px] font-bold uppercase truncate">
+                            COLUMN PROFILE {colGroup.namesList || "P1"}
+                          </span>
+                          <span className="text-[7.5px] text-zinc-500 font-bold select-none uppercase tracking-wider">REBAR ELEVATION SCHEMATIC</span>
+                        </div>
+
+                        <div className="flex-1 flex items-center justify-center p-1 rounded relative">
+                          <svg width="100%" height="410" viewBox="0 0 320 420" className="overflow-visible font-mono text-[7px]">
+                            {/* Outer boundary / Grid drawing paper background style if standard mode */}
+                            {!isCad && (
+                              <rect x="2" y="2" width="316" height="416" fill="#ffffff" stroke="#f1f5f9" strokeWidth="2" rx="4" />
+                            )}
+
+                            {/* Define local style variables */}
+                            {(() => {
+                              const drawBg = isCad ? "#090d16" : "#ffffff";
+                              const lineStroke = isCad ? "#e2e8f0" : "#1e293b";
+                              const textFill = isCad ? "#cbd5e1" : "#0d1117";
+                              const linkColor = isCad ? "#22d3ee" : "#0891b2";
+                              const mainRebarColor = isCad ? "#38bdf8" : "#1e1b4b";
+                              const splineColor = "#ef4444";
+                              const centerlineColor = "#dc2626";
+
+                              const colCountLocal = colGroup.columns.length;
+                              const levelsCount = project.levels && project.levels.length > 0 ? project.levels.length : 3;
+                              const colTotalCount = colCountLocal * levelsCount;
+
+                              return (
+                                <g>
+                                  {/* --- ELEVATION GRID LEVEL LINES & ANNOTATIONS (LEFT & CENTER) --- */}
+                                  {/* Ground Line */}
+                                  <line x1="20" y1="290" x2="160" y2="290" stroke={isCad ? "rgba(255,255,255,0.25)" : "rgba(0,0,0,0.15)"} strokeWidth="0.8" strokeDasharray="3,2" />
+                                  
+                                  {/* First Floor Line */}
+                                  <line x1="20" y1="170" x2="160" y2="170" stroke={isCad ? "rgba(255,255,255,0.25)" : "rgba(0,0,0,0.15)"} strokeWidth="0.8" strokeDasharray="3,2" />
+                                  
+                                  {/* Roof Line */}
+                                  <line x1="20" y1="50" x2="160" y2="50" stroke={isCad ? "rgba(255,255,255,0.25)" : "rgba(0,0,0,0.15)"} strokeWidth="0.8" strokeDasharray="3,2" />
+                                  
+                                  {/* Foundation level */}
+                                  <line x1="20" y1="350" x2="160" y2="350" stroke={isCad ? "rgba(255,255,255,0.25)" : "rgba(0,0,0,0.15)"} strokeWidth="0.8" strokeDasharray="3,2" />
+
+                                  {/* --- LEVEL SYMBOLS AND LABELS --- */}
+                                  {/* Roof level symbol */}
+                                  <g transform="translate(133, 50)">
+                                    <line x1="-5" y1="0" x2="20" y2="0" stroke={lineStroke} strokeWidth="0.8" />
+                                    <polygon points="5,0 9,-4 1,-4" fill={lineStroke} />
+                                    <text x="10" y="-6" fill={textFill} fontSize="6" fontWeight="bold">+6000</text>
+                                  </g>
+
+                                  {/* First Floor level symbol */}
+                                  <g transform="translate(133, 170)">
+                                    <line x1="-5" y1="0" x2="20" y2="0" stroke={lineStroke} strokeWidth="0.8" />
+                                    <polygon points="5,0 9,-4 1,-4" fill={lineStroke} />
+                                    <text x="10" y="-6" fill={textFill} fontSize="6" fontWeight="bold">+3000</text>
+                                  </g>
+
+                                  {/* Ground floor Level symbol */}
+                                  <g transform="translate(133, 290)">
+                                    <line x1="-5" y1="0" x2="20" y2="0" stroke={lineStroke} strokeWidth="0.8" />
+                                    <polygon points="5,0 9,-4 1,-4" fill={lineStroke} />
+                                    <text x="10" y="-6" fill={textFill} fontSize="6" fontWeight="bold">±0.00</text>
+                                  </g>
+
+                                  {/* Foundation Level symbol */}
+                                  <g transform="translate(133, 350)">
+                                    <line x1="-5" y1="0" x2="20" y2="0" stroke={lineStroke} strokeWidth="0.8" />
+                                    <polygon points="5,0 8,-4 2,-4" fill={lineStroke} />
+                                    <text x="10" y="-6" fill={textFill} fontSize="6" fontWeight="bold">-1500</text>
+                                  </g>
+
+                                  {/* --- CONCRETE OUTLINES (ELEVATION) --- */}
+                                  {/* Pad Footing Concrete box outline at very bottom */}
+                                  <rect x="55" y="350" width="70" height="25" fill="none" stroke={lineStroke} strokeWidth="1.2" />
+                                  <path d="M 40 375 L 55 375 L 57 372 L 61 378 L 63 375 L 117 375 L 119 372 L 123 378 L 125 375 L 140 375" fill="none" stroke={lineStroke} strokeWidth="0.8" />
+
+                                  {/* Column concrete walls outlines */}
+                                  <line x1="82" y1="50" x2="82" y2="350" stroke={lineStroke} strokeWidth="1.2" />
+                                  <line x1="98" y1="50" x2="98" y2="350" stroke={lineStroke} strokeWidth="1.2" />
+
+                                  {/* horizontal slabs breakouts */}
+                                  {/* +3000 floor slab concrete structure */}
+                                  <line x1="30" y1="170" x2="82" y2="170" stroke={lineStroke} strokeWidth="1" />
+                                  <line x1="30" y1="178" x2="82" y2="178" stroke={lineStroke} strokeWidth="1" />
+                                  <line x1="98" y1="170" x2="150" y2="170" stroke={lineStroke} strokeWidth="1" />
+                                  <line x1="98" y1="178" x2="150" y2="178" stroke={lineStroke} strokeWidth="1" />
+                                  <path d="M 30 170 L 32 166 L 36 174 L 38 170" fill="none" stroke={lineStroke} strokeWidth="0.8" />
+                                  <path d="M 30 178 L 32 174 L 36 182 L 38 178" fill="none" stroke={lineStroke} strokeWidth="0.8" />
+                                  <path d="M 150 170 L 148 166 L 144 174 L 142 170" fill="none" stroke={lineStroke} strokeWidth="0.8" />
+                                  <path d="M 150 178 L 148 174 L 144 182 L 142 178" fill="none" stroke={lineStroke} strokeWidth="0.8" />
+
+                                  {/* ±0.00 floor slab concrete structure */}
+                                  <line x1="30" y1="290" x2="82" y2="290" stroke={lineStroke} strokeWidth="1" />
+                                  <line x1="30" y1="298" x2="82" y2="298" stroke={lineStroke} strokeWidth="1" />
+                                  <line x1="98" y1="290" x2="150" y2="290" stroke={lineStroke} strokeWidth="1" />
+                                  <line x1="98" y1="298" x2="150" y2="298" stroke={lineStroke} strokeWidth="1" />
+                                  <path d="M 30 290 L 32 286 L 36 294 L 38 290" fill="none" stroke={lineStroke} strokeWidth="0.8" />
+                                  <path d="M 30 298 L 32 294 L 36 302 L 38 298" fill="none" stroke={lineStroke} strokeWidth="0.8" />
+                                  <path d="M 150 290 L 148 286 L 144 294 L 142 290" fill="none" stroke={lineStroke} strokeWidth="0.8" />
+                                  <path d="M 150 298 L 148 294 L 144 302 L 142 298" fill="none" stroke={lineStroke} strokeWidth="0.8" />
+
+
+                                  {/* --- STEEL REINFORCEMENT DETAILS (WITH OVERLAPS) --- */}
+                                  {/* Starter bars coming up from bottom base pad */}
+                                  <path d="M 86 330 L 86 368 L 78 368" fill="none" stroke={mainRebarColor} strokeWidth="1.5" strokeLinecap="round" />
+                                  <path d="M 94 330 L 94 368 L 102 368" fill="none" stroke={mainRebarColor} strokeWidth="1.5" strokeLinecap="round" />
+                                  
+                                  {/* Splicing: Starter bar lap overlap on Ground slab level */}
+                                  <line x1="86" y1="330" x2="86" y2="260" stroke={mainRebarColor} strokeWidth="1.5" strokeLinecap="round" />
+                                  <path d="M 87.5 285 L 87.5 240 L 87.5 140" fill="none" stroke={isCad ? "#22c55e" : "#0891b2"} strokeWidth="1.5" strokeLinecap="round" />
+                                  <circle cx="86" cy="285" r="1.5" fill={splineColor} />
+                                  <circle cx="86" cy="260" r="1.5" fill={splineColor} />
+
+                                  {/* Right overlap */}
+                                  <line x1="94" y1="330" x2="94" y2="260" stroke={mainRebarColor} strokeWidth="1.5" strokeLinecap="round" />
+                                  <path d="M 92.5 285 L 92.5 240 L 92.5 140" fill="none" stroke={isCad ? "#22c55e" : "#0891b2"} strokeWidth="1.5" strokeLinecap="round" />
+                                  <circle cx="94" cy="285" r="1.5" fill={splineColor} />
+                                  <circle cx="94" cy="260" r="1.5" fill={splineColor} />
+
+                                  {/* Vertical rebar overlap on First Floor Level */}
+                                  <path d="M 86 165 L 86 50 L 80 50" fill="none" stroke={mainRebarColor} strokeWidth="1.5" strokeLinecap="round" />
+                                  <path d="M 94 165 L 94 50 L 100 50" fill="none" stroke={mainRebarColor} strokeWidth="1.5" strokeLinecap="round" />
+                                  <circle cx="87.5" cy="165" r="1.5" fill={splineColor} />
+                                  <circle cx="87.5" cy="140" r="1.5" fill={splineColor} />
+                                  <circle cx="92.5" cy="165" r="1.5" fill={splineColor} />
+                                  <circle cx="92.5" cy="140" r="1.5" fill={splineColor} />
+
+                                  {/* --- HORIZONTAL TIE LINKS / STIRRUPS --- */}
+                                  {/* Segment 3: Roof story (y=50 to 170) */}
+                                  {Array.from({ length: 15 }).map((_, li) => {
+                                    const y = 55 + li * 8;
+                                    return (
+                                      <line key={`t3-${li}`} x1="82" y1={y} x2="98" y2={y} stroke={linkColor} strokeWidth="0.6" strokeOpacity="0.85" />
+                                    );
+                                  })}
+                                  
+                                  {/* Segment 2: First floor story (y=170 to 290) */}
+                                  {Array.from({ length: 15 }).map((_, li) => {
+                                    const y = 175 + li * 8;
+                                    return (
+                                      <line key={`t2-${li}`} x1="82" y1={y} x2="98" y2={y} stroke={linkColor} strokeWidth="0.6" strokeOpacity="0.85" />
+                                    );
+                                  })}
+
+                                  {/* Segment 1: Basement story (y=290 to 350) */}
+                                  {Array.from({ length: 8 }).map((_, li) => {
+                                    const y = 295 + li * 7;
+                                    return (
+                                      <line key={`t1-${li}`} x1="82" y1={y} x2="98" y2={y} stroke={linkColor} strokeWidth="0.6" strokeOpacity="0.85" />
+                                    );
+                                  })}
+
+                                  {/* Footing double mesh bar bottom wire */}
+                                  <line x1="58" y1="368" x2="122" y2="368" stroke={mainRebarColor} strokeWidth="1.3" />
+                                  <line x1="58" y1="363" x2="58" y2="368" stroke={mainRebarColor} strokeWidth="1.3" />
+                                  <line x1="122" y1="363" x2="122" y2="368" stroke={mainRebarColor} strokeWidth="1.3" />
+
+
+                                  {/* --- VERTICAL OVERLAP ANNOTATIONS --- */}
+                                  <path d="M 66 260 L 63 260 M 66 285 L 63 285 M 65 260 L 65 285" stroke={textFill} strokeWidth="0.6" />
+                                  <text x="60" y="272.5" textAnchor="middle" transform="rotate(-90 60 272.5)" fill={textFill} fontSize="5.5" fontWeight="bold">750 OVERLAP</text>
+                                  
+                                  <path d="M 66 140 L 63 140 M 66 165 L 63 165 M 65 140 L 65 165" stroke={textFill} strokeWidth="0.6" />
+                                  <text x="60" y="152.5" textAnchor="middle" transform="rotate(-90 60 152.5)" fill={textFill} fontSize="5.5" fontWeight="bold">750 OVERLAP</text>
+
+
+                                  {/* --- SECTION CUT INDICATORS --- */}
+                                  <g transform="translate(45, 220)">
+                                    <circle cx="0" cy="0" r="4.5" fill="none" stroke={lineStroke} strokeWidth="0.8" />
+                                    <text x="0" y="2" textAnchor="middle" fontSize="6.5" fontWeight="black" fill={textFill}>1</text>
+                                    <line x1="4.5" y1="0" x2="15" y2="0" stroke={lineStroke} strokeWidth="0.8" />
+                                    <polygon points="11,-3 16,0 11,3" fill={lineStroke} />
+                                  </g>
+                                  <g transform="translate(135, 220)">
+                                    <circle cx="0" cy="0" r="4.5" fill="none" stroke={lineStroke} strokeWidth="0.8" />
+                                    <text x="0" y="2" textAnchor="middle" fontSize="6.5" fontWeight="black" fill={textFill}>1</text>
+                                    <line x1="-4.5" y1="0" x2="-15" y2="0" stroke={lineStroke} strokeWidth="0.8" />
+                                    <polygon points="-11,-3 -16,0 -11,3" fill={lineStroke} />
+                                  </g>
+
+
+                                  {/* --- VERTICAL HEIGHTS MEASUREMENTS --- */}
+                                  <line x1="172" y1="50" x2="172" y2="350" stroke={lineStroke} strokeWidth="0.8" />
+                                  
+                                  <line x1="168" y1="50" x2="176" y2="50" stroke={lineStroke} strokeWidth="0.8" />
+                                  <line x1="168" y1="170" x2="176" y2="170" stroke={lineStroke} strokeWidth="0.8" />
+                                  <line x1="168" y1="290" x2="176" y2="290" stroke={lineStroke} strokeWidth="0.8" />
+                                  <line x1="168" y1="350" x2="176" y2="350" stroke={lineStroke} strokeWidth="0.8" />
+                                  
+                                  <line x1="170" y1="52" x2="174" y2="48" stroke={isCad ? "#facc15" : "#000000"} strokeWidth="1" />
+                                  <line x1="170" y1="172" x2="174" y2="168" stroke={isCad ? "#facc15" : "#000000"} strokeWidth="1" />
+                                  <line x1="170" y1="292" x2="174" y2="288" stroke={isCad ? "#facc15" : "#000000"} strokeWidth="1" />
+                                  <line x1="170" y1="352" x2="174" y2="348" stroke={isCad ? "#facc15" : "#000000"} strokeWidth="1" />
+
+                                  <text x="179" y="110" transform="rotate(-90 179 110)" textAnchor="middle" fill={textFill} fontSize="7" fontWeight="bold">3000</text>
+                                  <text x="179" y="230" transform="rotate(-90 179 230)" textAnchor="middle" fill={textFill} fontSize="7" fontWeight="bold">3000</text>
+                                  <text x="179" y="320" transform="rotate(-90 179 320)" textAnchor="middle" fill={textFill} fontSize="7" fontWeight="bold">1500</text>
+
+
+                                  {/* --- ELEVATION REBAR LABELS CALLOUTS --- */}
+                                  <path d="M 90 98 L 123 92 L 140 92" stroke={linkColor} strokeWidth="0.5" fill="none" strokeOpacity="0.85" />
+                                  <circle cx="90" cy="98" r="1.5" fill={linkColor} />
+                                  <text x="142" y="90" fill={isCad ? "#38bdf8" : linkColor} fontSize="5" fontWeight="bold">17 Y{linkSize} 02-{linkSpacing} CRS.</text>
+
+                                  <path d="M 86 114 L 123 108 L 140 108" stroke={mainRebarColor} strokeWidth="0.5" fill="none" strokeOpacity="0.85" />
+                                  <circle cx="86" cy="114" r="1.5" fill={mainRebarColor} />
+                                  <text x="142" y="106" fill={textFill} fontSize="5" fontWeight="bold">{barCount} Y{barSize} 01</text>
+
+                                  <path d="M 90 226 L 123 218 L 140 218" stroke={linkColor} strokeWidth="0.5" fill="none" strokeOpacity="0.85" />
+                                  <circle cx="90" cy="226" r="1.5" fill={linkColor} />
+                                  <text x="142" y="216" fill={isCad ? "#38bdf8" : linkColor} fontSize="5" fontWeight="bold">17 Y{linkSize} 02-{linkSpacing} CRS.</text>
+
+                                  <path d="M 87.5 242 L 123 234 L 140 234" stroke={mainRebarColor} strokeWidth="0.5" fill="none" strokeOpacity="0.85" />
+                                  <circle cx="87.5" cy="242" r="1.5" fill={isCad ? "#22c55e" : "#0891b2"} />
+                                  <text x="142" y="232" fill={textFill} fontSize="5" fontWeight="bold">{barCount} Y{barSize} 03</text>
+
+                                  <path d="M 90 318 L 123 310 L 140 310" stroke={linkColor} strokeWidth="0.5" fill="none" strokeOpacity="0.85" />
+                                  <circle cx="90" cy="318" r="1.5" fill={linkColor} />
+                                  <text x="142" y="308" fill={isCad ? "#38bdf8" : linkColor} fontSize="5" fontWeight="bold">8 Y{linkSize} 02-{linkSpacing} CRS.</text>
+
+                                  <path d="M 86 334 L 123 326 L 140 326" stroke={mainRebarColor} strokeWidth="0.5" fill="none" strokeOpacity="0.85" />
+                                  <circle cx="86" cy="334" r="1.5" fill={mainRebarColor} />
+                                  <text x="142" y="324" fill={textFill} fontSize="5" fontWeight="bold">{barCount} Y{barSize} 04</text>
+
+
+                                  {/* --- SIDE DETAILED CROSS-SECTION PLAN VIEW (SECTION 1-1) --- */}
+                                  <g transform="translate(240, 50)">
+                                    <line x1="-30" y1="0" x2="30" y2="0" stroke={centerlineColor} strokeWidth="0.5" strokeDasharray="3,2" />
+                                    <line x1="0" y1="-30" x2="0" y2="30" stroke={centerlineColor} strokeWidth="0.5" strokeDasharray="3,2" />
+
+                                    <rect x="-18" y="-18" width="36" height="36" fill="none" stroke={lineStroke} strokeWidth="1.2" />
+                                    <rect x="-15" y="-15" width="30" height="30" fill="none" stroke={linkColor} strokeWidth="0.8" />
+
+                                    <circle cx="-13" cy="-13" r="2.2" fill={mainRebarColor} />
+                                    <circle cx="13" cy="-13" r="2.2" fill={mainRebarColor} />
+                                    <circle cx="-13" cy="13" r="2.2" fill={mainRebarColor} />
+                                    <circle cx="13" cy="13" r="2.2" fill={mainRebarColor} />
+
+                                    <text x="-21" y="-21" fill={textFill} fontSize="4.5" textAnchor="middle">03</text>
+                                    <text x="21" y="-21" fill={textFill} fontSize="4.5" textAnchor="middle">03</text>
+                                    <text x="-21" y="24" fill={textFill} fontSize="4.5" textAnchor="middle">03</text>
+                                    <text x="21" y="24" fill={textFill} fontSize="4.5" textAnchor="middle">03</text>
+
+                                    {barCount >= 6 && (
+                                      <>
+                                        <circle cx="0" cy="-13" r="2.2" fill={mainRebarColor} />
+                                        <circle cx="0" cy="13" r="2.2" fill={mainRebarColor} />
+                                      </>
+                                    )}
+                                    {barCount >= 8 && (
+                                      <>
+                                        <circle cx="-13" cy="0" r="2.2" fill={mainRebarColor} />
+                                        <circle cx="13" cy="0" r="2.2" fill={mainRebarColor} />
+                                      </>
+                                    )}
+
+                                    <path d="M -8 -8 L -1 -1" stroke={linkColor} strokeWidth="0.5" fill="none" />
+                                    <circle cx="-8" cy="-8" r="1" fill={linkColor} />
+                                    
+                                    {/* Cross-section Dimension lines */}
+                                    <line x1="-18" y1="-26" x2="18" y2="-26" stroke={lineStroke} strokeWidth="0.6" />
+                                    <line x1="-18" y1="-28" x2="-18" y2="-24" stroke={lineStroke} strokeWidth="0.6" />
+                                    <line x1="18" y1="-28" x2="18" y2="-24" stroke={lineStroke} strokeWidth="0.6" />
+                                    <line x1="-19" y1="-25" x2="-17" y2="-27" stroke={isCad ? "#facc15" : "#000000"} strokeWidth="0.6" />
+                                    <line x1="17" y1="-25" x2="19" y2="-27" stroke={isCad ? "#facc15" : "#000000"} strokeWidth="0.6" />
+                                    <text x="0" y="-30" fill={textFill} fontSize="6.5" textAnchor="middle" fontWeight="bold">{b}</text>
+
+                                    <line x1="26" y1="-18" x2="26" y2="18" stroke={lineStroke} strokeWidth="0.6" />
+                                    <line x1="24" y1="-18" x2="28" y2="-18" stroke={lineStroke} strokeWidth="0.6" />
+                                    <line x1="24" y1="18" x2="28" y2="18" stroke={lineStroke} strokeWidth="0.6" />
+                                    <line x1="25" y1="-19" x2="27" y2="-17" stroke={isCad ? "#facc15" : "#000000"} strokeWidth="0.6" />
+                                    <line x1="25" y1="17" x2="27" y2="19" stroke={isCad ? "#facc15" : "#000000"} strokeWidth="0.6" />
+                                    <text x="32" y="2" fill={textFill} fontSize="6.5" textAnchor="start" fontWeight="bold" transform="rotate(90 32 2)">{h}</text>
+
+                                    <g transform="translate(-1, 3)">
+                                      <circle cx="0" cy="0" r="3.5" fill="none" stroke={linkColor} strokeWidth="0.5" />
+                                      <text x="0" y="2.2" fill={linkColor} fontSize="5" textAnchor="middle" fontWeight="black">02</text>
+                                    </g>
+
+                                    <g transform="translate(0, 52)">
+                                      <circle cx="-25" cy="0" r="4" fill="none" stroke={lineStroke} strokeWidth="0.8" />
+                                      <line x1="-21" y1="0" x2="25" y2="0" stroke={lineStroke} strokeWidth="1" />
+                                      <line x1="-21" y1="1.5" x2="25" y2="1.5" stroke={lineStroke} strokeWidth="0.5" />
+                                      <text x="2" y="-3" fill={isCad ? "#38bdf8" : "#2563eb"} fontSize="7" textAnchor="middle" fontWeight="bold">SECTION 1-1</text>
+                                      <text x="2" y="7.5" fill={isCad ? "#94a3b8" : "#64748b"} fontSize="5" textAnchor="middle">Scale: 1:20</text>
+                                    </g>
+                                  </g>
+
+                                  {/* --- PANEL TITLE (MATCHES ATTACHED IMAGE) --- */}
+                                  <g transform="translate(10, 405)">
+                                    <circle cx="10" cy="0" r="5" fill="none" stroke={lineStroke} strokeWidth="1" />
+                                    <line x1="15" y1="0" x2="290" y2="0" stroke={lineStroke} strokeWidth="1.2" />
+                                    <text x="20" y="-4" fill={isCad ? "#ffffff" : "#1e1b4b"} fontSize="7" fontWeight="bold" className="uppercase tracking-wider">
+                                      COLUMN TYPE {gIdx + 1} ({colTotalCount} Nos. across {levelsCount} floors)
+                                    </text>
+                                  </g>
+                                </g>
+                              );
+                            })()}
+                          </svg>
+                        </div>
+
+                        <div className="space-y-1 mt-1 border-t border-zinc-700/10 pt-1.5 text-[6.5px] text-zinc-400 select-text leading-none shrink-0">
+                          <div className="flex justify-between">
+                            <span>Standard Concrete Grade f_cu:</span>
+                            <strong className={isCad ? "text-cyan-400" : "text-sky-700 font-bold"}>Grade C{project.materials.fcu} ({project.materials.fcu} N/mm²)</strong>
+                          </div>
+                          <div className="flex justify-between">
+                            <span>Splicing Overlaps (Ground & 1st Floor):</span>
+                            <strong className={isCad ? "text-amber-400" : "text-amber-700 font-bold"}>750mm Splice Overlap (45d)</strong>
+                          </div>
+                          <div className="flex justify-between">
+                            <span>Footing size (Pad Base):</span>
+                            <strong className={isCad ? "text-sky-400" : "text-emerald-700 font-bold"}>{footingWidthLabel} x {footingThick} Thick</strong>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="col-span-2 flex items-center justify-center p-4 border border-dashed border-zinc-700 rounded animate-pulse">
+                    <span className="text-zinc-500 font-mono text-[9px]">No columns detected on this level</span>
+                  </div>
+                )}
               </div>
             </div>
           )}

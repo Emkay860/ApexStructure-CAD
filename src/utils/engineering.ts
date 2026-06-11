@@ -12,6 +12,7 @@ import {
   BeamCalcResult, 
   ColumnCalcResult, 
   SlabCalcResult,
+  FootingCalcResult,
   MaterialProperties
 } from "../types";
 
@@ -767,6 +768,138 @@ export function getSlabBoundarySpans(slab: Slab, gridLines: any[]): { spanX: num
   };
 }
 
+export function designFooting(
+  column: Column,
+  beams: Beam[],
+  sls: Slab[],
+  gridLines: any[],
+  mats: MaterialProperties,
+  allColumns?: Column[],
+  levels?: any[]
+): FootingCalcResult {
+  // Service load: Gk + Qk (soil bearing is checked with service loads)
+  const localLoads = calculateFloorOnlyColumnLoads(column, beams, sls, gridLines, mats);
+  let aggregatedGk = localLoads.Gk;
+  let aggregatedQk = localLoads.Qk;
+
+  if (allColumns && levels && column.levelId) {
+    const currentLvl = levels.find(l => l.id === column.levelId);
+    if (currentLvl) {
+      allColumns.forEach(otherCol => {
+        if (
+          otherCol.id !== column.id &&
+          otherCol.gridXId === column.gridXId &&
+          otherCol.gridYId === column.gridYId &&
+          otherCol.levelId
+        ) {
+          const otherLvl = levels.find(l => l.id === otherCol.levelId);
+          if (otherLvl && otherLvl.elevation > currentLvl.elevation) {
+            const upperLoads = calculateFloorOnlyColumnLoads(otherCol, beams, sls, gridLines, mats);
+            aggregatedGk += upperLoads.Gk;
+            aggregatedQk += upperLoads.Qk;
+          }
+        }
+      });
+    }
+  }
+
+  const P_service = aggregatedGk + aggregatedQk; // Service axial load in kN
+  const safeBearingCapacity = mats.bearingCapacity || 150; // kN/m²
+
+  // Required Area = P_service * 1.1 (adding 10% self-weight) / safeBearingCapacity
+  const reqArea = (P_service * 1.1) / safeBearingCapacity;
+
+  // Square footing sizing rounded to nearest 100mm (min 1000mm)
+  let size_mm = Math.ceil(Math.sqrt(Math.max(0.1, reqArea)) * 10) * 100;
+  if (size_mm < 1000) size_mm = 1000;
+
+  const width = size_mm;
+  const length = size_mm;
+  const provArea = (width * length) / 1000000; // m²
+
+  // Thickness dependent on load magnitude
+  let thickness = 300;
+  if (P_service > 350) thickness = 350;
+  if (P_service > 700) thickness = 400;
+  if (P_service > 1100) thickness = 450;
+
+  const actualBearingPressure = P_service / provArea;
+
+  const N_ult = 1.4 * aggregatedGk + 1.6 * aggregatedQk;
+  const designPressure = N_ult / provArea; // kN/m²
+
+  const h_col = column.depth;
+  const projection = (length - h_col) / 2000; // projection in m
+
+  const designMoment = (designPressure * projection * projection) / 2; // kNm/m
+
+  const nominalCover = 50; // default footing cover of 50mm (Nigerian practice is 50mm-70mm for substructure elements)
+  const barSize = P_service > 600 ? 16 : 12;
+  const d = thickness - nominalCover - barSize / 2; // effective depth in mm
+
+  const K = (designMoment * 1e6) / (mats.fcu * 1000 * d * d);
+  let z = d * (0.5 + Math.sqrt(0.25 - Math.min(0.225, K / 0.9)));
+  if (z > 0.95 * d) z = 0.95 * d;
+
+  let reqSteelArea = (designMoment * 1e6) / (0.87 * mats.fy * z);
+  const minSteelArea = 0.15 * 1000 * thickness / 100;
+  if (reqSteelArea < minSteelArea) reqSteelArea = minSteelArea;
+
+  const singleBarArea = getBarArea(barSize);
+  let barSpacing = Math.floor((1000 * singleBarArea) / reqSteelArea / 25) * 25;
+  if (barSpacing > 250) barSpacing = 200;
+  if (barSpacing < 100) barSpacing = 100;
+
+  const provSteelArea = (1000 * singleBarArea) / barSpacing;
+
+  // Shear checks
+  const shearForceWideBeam = designPressure * (width / 1000) * Math.max(0, projection - d/1000); // kN
+  const wideBeamShearStress = (shearForceWideBeam * 1000) / (width * d); // N/mm²
+
+  const u_0 = 2 * (column.width + column.depth);
+  const punchingForceFace = N_ult - designPressure * (column.width * column.depth / 1e6);
+  const punchingShearStress = (punchingForceFace * 1000) / (u_0 * d); // N/mm²
+
+  const concretePunchingCapacity = Math.min(5.0, 0.8 * Math.sqrt(mats.fcu));
+
+  const status = (actualBearingPressure <= safeBearingCapacity && punchingShearStress <= concretePunchingCapacity) ? "PASS" : "FAIL";
+
+  let message = "";
+  if (status === "PASS") {
+    message = `Footing design PASSED BS 8110. Pad: ${width/1000}m x ${length/1000}m x ${thickness}mm. Rebar: Y${barSize} @ ${barSpacing} B/W. Service pressure (${actualBearingPressure.toFixed(1)} kN/m²) < Safe bearing capacity (${safeBearingCapacity} kN/m²).`;
+  } else {
+    message = `Footing design FAILED. Pressure ${actualBearingPressure.toFixed(1)} kN/m² exceeds capacity ${safeBearingCapacity} kN/m² or punching shear stress exceeded. Enlargement required.`;
+  }
+
+  const concreteVolume = (width * length * thickness) / 1e9;
+  const barCountOneWay = Math.ceil(width / barSpacing) + 1;
+  const singleBarLength = (length - 2 * nominalCover) / 1000 + 0.15;
+  const totalLength = 2 * barCountOneWay * singleBarLength;
+  const rebarWeightKg = totalLength * getBarWeightPerMeter(barSize);
+
+  return {
+    width,
+    length,
+    thickness,
+    safeBearingCapacity,
+    actualBearingPressure: parseFloat(actualBearingPressure.toFixed(1)),
+    requiredArea: parseFloat(reqArea.toFixed(2)),
+    providedArea: parseFloat(provArea.toFixed(2)),
+    designMoment: parseFloat(designMoment.toFixed(1)),
+    requiredSteelArea: parseFloat(reqSteelArea.toFixed(0)),
+    providedSteelArea: parseFloat(provSteelArea.toFixed(0)),
+    barSize,
+    barSpacing,
+    concreteVolume: parseFloat(concreteVolume.toFixed(3)),
+    rebarWeightKg: parseFloat(rebarWeightKg.toFixed(1)),
+    punchingShearStress: parseFloat(punchingShearStress.toFixed(2)),
+    wideBeamShearStress: parseFloat(wideBeamShearStress.toFixed(2)),
+    concretePunchingCapacity: parseFloat(concretePunchingCapacity.toFixed(2)),
+    status,
+    message
+  };
+}
+
 /**
  * Perform a full project aggregation calculation to compute total concrete bulk volume, formworks, blocks, and steel weight.
  */
@@ -858,6 +991,26 @@ export function aggregateProjectQuantities(project: Project): {
     // Columns are roughly 70% main shaft, 30% binding links
     steelByDia[mainDia] += res.rebarWeightKg * 0.7;
     steelByDia[linkDia] += res.rebarWeightKg * 0.3;
+  });
+
+  // 4. Pad Footings / Foundations
+  const levels = project.levels && project.levels.length > 0 ? project.levels : [
+    { id: "lvl_ground", name: "Ground Floor", elevation: 0.0, height: 3.0 },
+    { id: "lvl_first", name: "First Floor", elevation: 3.0, height: 3.0 },
+    { id: "lvl_roof", name: "Roof Level", elevation: 6.0, height: 3.0 }
+  ];
+  const lowestLvl = [...levels].sort((a,b) => a.elevation - b.elevation)[0];
+  const fdnCols = project.columns.filter(c => !c.levelId || c.levelId === lowestLvl.id);
+  fdnCols.forEach(col => {
+    const fdnRes = designFooting(col, project.beams, project.slabs, project.gridLines, project.materials, project.columns, project.levels);
+    totalConcreteVol += fdnRes.concreteVolume;
+    totalSteelWeightKg += fdnRes.rebarWeightKg;
+    const footingFormwork = (4 * fdnRes.width * fdnRes.thickness) / 1000000;
+    totalFormworkSqM += footingFormwork;
+
+    const footingDia = fdnRes.barSize;
+    if (!steelByDia[footingDia]) steelByDia[footingDia] = 0;
+    steelByDia[footingDia] += fdnRes.rebarWeightKg;
   });
 
   return {

@@ -155,15 +155,27 @@ export default function MaterialSettings({
             <p className="text-[10px] text-[#777777] italic">Recommended column cover is 30mm-35mm inside Nigeria due to high concrete carbonation and weathering.</p>
           </div>
 
-          {/* Concrete Density */}
-          <div className="space-y-1.5 text-xs">
-            <label className="block text-[10px] uppercase font-mono font-bold text-[#aaaaaa]">Reinforced Concrete Density (kN/m³)</label>
-            <input
-              type="number"
-              value={materials.concreteDensity}
-              onChange={(e) => handleMaterialChange("concreteDensity", parseInt(e.target.value) || 25)}
-              className="w-full px-2 py-1 bg-[#1e1e1e] border border-[#3c3c3c] rounded text-[#f1f1f1] font-mono focus:outline-none max-w-[200px]"
-            />
+          {/* Concrete Density & Soil Bearing Capacity */}
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1.5 text-xs">
+              <label className="block text-[10px] uppercase font-mono font-bold text-[#aaaaaa]">RC Density (kN/m³)</label>
+              <input
+                type="number"
+                value={materials.concreteDensity}
+                onChange={(e) => handleMaterialChange("concreteDensity", parseInt(e.target.value) || 25)}
+                className="w-full px-2 py-1 bg-[#1e1e1e] border border-[#3c3c3c] rounded text-[#f1f1f1] font-mono focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              <label className="block text-[10px] uppercase font-mono font-bold text-[#aaaaaa]">Safe Soil Bearing Capacity (kN/m²)</label>
+              <input
+                type="number"
+                value={materials.bearingCapacity ?? 150}
+                onChange={(e) => handleMaterialChange("bearingCapacity", parseInt(e.target.value) || 150)}
+                className="w-full px-2 py-1 bg-[#1e1e1e] border border-[#3c3c3c] rounded text-[#f1f1f1] font-mono focus:outline-none"
+              />
+            </div>
           </div>
 
         </div>

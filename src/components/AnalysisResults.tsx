@@ -5,7 +5,7 @@
 
 import React, { useState } from "react";
 import { Project } from "../types";
-import { designBeam, designColumn, designSlab, getSlabBoundarySpans } from "../utils/engineering";
+import { designBeam, designColumn, designSlab, designFooting, getSlabBoundarySpans } from "../utils/engineering";
 import { BrainCircuit, CheckCircle, AlertTriangle, FileText, ChevronRight } from "lucide-react";
 
 interface AnalysisResultsProps {
@@ -13,7 +13,7 @@ interface AnalysisResultsProps {
 }
 
 export default function AnalysisResults({ project }: AnalysisResultsProps) {
-  const [activeTab, setActiveTab] = useState<"summary" | "beams" | "columns" | "slabs">("summary");
+  const [activeTab, setActiveTab] = useState<"summary" | "beams" | "columns" | "slabs" | "footings">("summary");
 
   // Run designs on all elements to get statuses
   const slabResults = project.slabs.map(s => ({
@@ -36,7 +36,20 @@ export default function AnalysisResults({ project }: AnalysisResultsProps) {
     return {
       id: c.id,
       label: `Column ${gx}-${gy}`,
-      design: designColumn(c, project.beams, project.slabs, project.gridLines, project.materials)
+      design: designColumn(c, project.beams, project.slabs, project.gridLines, project.materials, project.columns, project.levels)
+    };
+  });
+
+  // Calculate under-columns footwear (Pad Footings)
+  const lowestLvlId = [...(project.levels || [])].sort((a,b) => a.elevation - b.elevation)[0]?.id || "lvl_ground";
+  const fdnCols = project.columns.filter(c => !c.levelId || c.levelId === lowestLvlId);
+  const footingResults = fdnCols.map(c => {
+    const gx = project.gridLines.find(g => g.id === c.gridXId)?.label || "";
+    const gy = project.gridLines.find(g => g.id === c.gridYId)?.label || "";
+    return {
+      id: c.id,
+      label: `Base Pad ${gx}-${gy}`,
+      design: designFooting(c, project.beams, project.slabs, project.gridLines, project.materials, project.columns, project.levels)
     };
   });
 
@@ -44,15 +57,16 @@ export default function AnalysisResults({ project }: AnalysisResultsProps) {
   const totalFailedBeams = beamResults.filter(r => r.design.status !== "PASS").length;
   const totalFailedColumns = columnResults.filter(r => r.design.status !== "PASS").length;
   const totalFailedSlabs = slabResults.filter(r => r.design.status !== "PASS").length;
+  const totalFailedFootings = footingResults.filter(r => r.design.status !== "PASS").length;
 
   return (
     <div className="space-y-6" id="analysis_results_root">
       
       {/* 1. Results Navigation Tabs */}
-      <div className="flex bg-[#252526] p-1 rounded border border-[#2d2d2d] max-w-md">
+      <div className="flex bg-[#252526] p-1 rounded border border-[#2d2d2d] max-w-xl">
         <button
           onClick={() => setActiveTab("summary")}
-          className={`flex-1 py-1 px-2.5 rounded text-[11px] font-mono font-bold transition-all cursor-pointer ${
+          className={`flex-1 py-1 px-2 rounded text-[11px] font-mono font-bold transition-all cursor-pointer ${
             activeTab === "summary" 
               ? "bg-[#007acc] text-white font-extrabold shadow-sm" 
               : "text-[#888888] hover:text-[#cccccc]"
@@ -62,7 +76,7 @@ export default function AnalysisResults({ project }: AnalysisResultsProps) {
         </button>
         <button
           onClick={() => setActiveTab("beams")}
-          className={`flex-1 py-1 px-2.5 rounded text-[11px] font-mono font-bold transition-all cursor-pointer ${
+          className={`flex-1 py-1 px-2 rounded text-[11px] font-mono font-bold transition-all cursor-pointer ${
             activeTab === "beams" 
               ? "bg-[#007acc] text-white font-extrabold shadow-sm" 
               : "text-[#888888] hover:text-[#cccccc]"
@@ -72,7 +86,7 @@ export default function AnalysisResults({ project }: AnalysisResultsProps) {
         </button>
         <button
           onClick={() => setActiveTab("columns")}
-          className={`flex-1 py-1 px-2.5 rounded text-[11px] font-mono font-bold transition-all cursor-pointer ${
+          className={`flex-1 py-1 px-2 rounded text-[11px] font-mono font-bold transition-all cursor-pointer ${
             activeTab === "columns" 
               ? "bg-[#007acc] text-white font-extrabold shadow-sm" 
               : "text-[#888888] hover:text-[#cccccc]"
@@ -82,13 +96,23 @@ export default function AnalysisResults({ project }: AnalysisResultsProps) {
         </button>
         <button
           onClick={() => setActiveTab("slabs")}
-          className={`flex-1 py-1 px-2.5 rounded text-[11px] font-mono font-bold transition-all cursor-pointer ${
+          className={`flex-1 py-1 px-2 rounded text-[11px] font-mono font-bold transition-all cursor-pointer ${
             activeTab === "slabs" 
               ? "bg-[#007acc] text-white font-extrabold shadow-sm" 
               : "text-[#888888] hover:text-[#cccccc]"
           }`}
         >
           SLABS CALC
+        </button>
+        <button
+          onClick={() => setActiveTab("footings")}
+          className={`flex-1 py-1 px-2 rounded text-[11px] font-mono font-bold transition-all cursor-pointer ${
+            activeTab === "footings" 
+              ? "bg-[#007acc] text-white font-extrabold shadow-sm" 
+              : "text-[#888888] hover:text-[#cccccc]"
+          }`}
+        >
+          FOUNDATIONS CALC
         </button>
       </div>
 
@@ -118,6 +142,12 @@ export default function AnalysisResults({ project }: AnalysisResultsProps) {
                 <span className="text-[#cccccc] font-mono font-medium">Columns Check Out:</span>
                 <span className={`px-2 py-0.5 rounded font-mono font-bold text-[10px] ${totalFailedColumns === 0 ? "bg-[#1b3424] text-[#4ade80]" : "bg-[#3c1e22] text-[#f87171]"}`}>
                   {totalFailedColumns === 0 ? "100% PASS" : `${totalFailedColumns} OVERLOAD`}
+                </span>
+              </div>
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-[#cccccc] font-mono font-medium">Foundations Check:</span>
+                <span className={`px-2 py-0.5 rounded font-mono font-bold text-[10px] ${totalFailedFootings === 0 ? "bg-[#1b3424] text-[#4ade80]" : "bg-[#3c1e22] text-[#f87171]"}`}>
+                  {totalFailedFootings === 0 ? "100% PASS" : `${totalFailedFootings} FAILED`}
                 </span>
               </div>
             </div>
@@ -332,6 +362,91 @@ export default function AnalysisResults({ project }: AnalysisResultsProps) {
                     <div>- Detailing Selection: Provide <strong className="text-[#facc15]">{sl.design.provBottomRebar}</strong></div>
                     <div className="flex items-center gap-1 text-[#4ade80] font-bold mt-1">
                       ✔️ Deflection Ratio indices: {sl.design.deflectionRatio} (&lt;= 1.0 ALLOWABLE LIMIT IS SATISFIED)
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* 6. FOUNDATIONS CALCULATION SHEET */}
+      {activeTab === "footings" && (
+        <div className="space-y-6">
+          {footingResults.map(ft => (
+            <div key={ft.id} className="bg-[#252526] border border-[#2d2d2d] p-6 rounded-xl font-mono text-xs text-[#cccccc] space-y-4 shadow-lg leading-relaxed max-w-4xl mx-auto">
+              <div className="border-[#3c3c3c] border-b border-dashed pb-3 flex justify-between items-center">
+                <div>
+                  <h3 className="text-xs font-bold text-white uppercase font-mono tracking-wider">Calculation Sheet - PAD FOOTING: {ft.label}</h3>
+                  <p className="text-[10px] text-[#888888]">Design Standard: BS 8110-1:1997 Geotechnical & Structural Design</p>
+                </div>
+                <span className={`px-2 py-0.5 rounded text-[9.5px] font-bold font-mono uppercase ${
+                  ft.design.status === "PASS" ? "bg-[#22c55e] text-black" : "bg-red-600 text-white"
+                }`}>
+                  STATUS: {ft.design.status}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="space-y-3">
+                  <div>
+                    <span className="font-bold underline text-white">1. Soil Bearing Capacity Check:</span>
+                    <div className="pl-4 space-y-1 bg-[#111111]/85 p-3 rounded border border-[#2a2a2b] mt-1 text-[11px]">
+                      <div>- Safe soil bearing capacity: <span className="text-white font-bold">{ft.design.safeBearingCapacity} kN/m²</span></div>
+                      <div>- Footing plan dimension: <span className="text-amber-400 font-bold">{ft.design.width/1000}m x {ft.design.length/1000}m</span></div>
+                      <div>- Footing concrete area: <span className="text-white">{ft.design.providedArea} m²</span></div>
+                      <div className="pt-1.5 border-t border-[#222] mt-1.5 flex justify-between">
+                        <span>- Actual soil pressure:</span>
+                        <strong className={ft.design.actualBearingPressure <= ft.design.safeBearingCapacity ? "text-[#4ade80]" : "text-red-500"}>
+                          {ft.design.actualBearingPressure.toFixed(1)} kN/m²
+                        </strong>
+                      </div>
+                      <div className="mt-1">
+                        {ft.design.actualBearingPressure <= ft.design.safeBearingCapacity ? (
+                          <span className="text-[#4ade80] text-[10px] font-bold">✔️ Soil pressure is SATISFIED and SAFE</span>
+                        ) : (
+                          <span className="text-red-500 text-[10px] font-bold">❌ OVERLOADED! footing needs enlargement.</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="font-bold underline text-white">2. Bending Reinforcement:</span>
+                    <div className="pl-4 space-y-1 text-zinc-400 mt-1">
+                      <div>- Design Moment (M_u): <strong className="text-white">{ft.design.designMoment} kNm/m</strong></div>
+                      <div>- Required steel area (As): <strong className="text-white">{ft.design.requiredSteelArea} mm²/m</strong></div>
+                      <div>- Detailing Selection: <strong className="text-emerald-400">Y{ft.design.barSize} @ {ft.design.barSpacing} mm B/W</strong></div>
+                      <div>- Provided steel area (As_prov): <strong className="text-white">{ft.design.providedSteelArea} mm²/m</strong></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <span className="font-bold underline text-white">3. Wide-Beam & Punching Shear Checks:</span>
+                    <div className="pl-4 space-y-1 bg-[#111111]/85 p-3 rounded border border-[#2a2a2b] mt-1 text-[11px]">
+                      <div>- Wide-Beam Shear stress: <span className="text-white">{ft.design.wideBeamShearStress} N/mm²</span></div>
+                      <div>- Punching perimeter shear stress: <span className="text-white">{ft.design.punchingShearStress} N/mm²</span></div>
+                      <div>- Concrete punching capacity (v_c): <span className="text-emerald-400 font-bold">{ft.design.concretePunchingCapacity} N/mm²</span></div>
+                      <div className="pt-1 border-t border-[#222] mt-1">
+                        {ft.design.punchingShearStress <= ft.design.concretePunchingCapacity ? (
+                          <span className="text-[#4ade80] text-[10px] font-bold">✔️ Punching shear limit is SATISFIED</span>
+                        ) : (
+                          <span className="text-red-500 text-[10px] font-bold">❌ Punching fails! thickness must be increased.</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="font-bold underline text-white">4. Dimensions & Volume:</span>
+                    <div className="pl-4 space-y-1 text-zinc-400 mt-1">
+                      <div>- Footing depth / thickness: <strong>{ft.design.thickness} mm</strong></div>
+                      <div>- Concrete Volume per pad: <strong className="text-white">{ft.design.concreteVolume} m³</strong></div>
+                      <div>- Rebar reinforcement weight: <strong className="text-amber-500">{ft.design.rebarWeightKg} kg</strong></div>
                     </div>
                   </div>
                 </div>
