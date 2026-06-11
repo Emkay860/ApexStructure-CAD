@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from "react";
-import { Project, Beam, Column, Slab, ColumnShape, BuildingType, Level } from "../types";
+import { Project, Beam, Column, Slab, ColumnShape, BuildingType, Level, GridLine } from "../types";
 import { designBeam, designColumn, designSlab } from "../utils/engineering";
 import { 
   Printer, 
@@ -603,11 +603,90 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
       { key: "notes", category: "NOTES", title: "GENERAL BRIEF TECHNICAL NOTES" }
     ];
 
+    const getLayoutSegmentsHelper = (grids: GridLine[], maxSpan: number = 18.0) => {
+      if (grids.length <= 1) return [];
+      const minCoord = grids[0].coord;
+      const maxCoord = grids[grids.length - 1].coord;
+      const totalSpan = maxCoord - minCoord;
+      if (totalSpan <= maxSpan) {
+        return [{ min: minCoord, max: maxCoord }];
+      }
+      const segments: { min: number; max: number }[] = [];
+      let currentStartIdx = 0;
+      while (currentStartIdx < grids.length - 1) {
+        let currentEndIdx = currentStartIdx + 1;
+        while (
+          currentEndIdx < grids.length && 
+          grids[currentEndIdx].coord - grids[currentStartIdx].coord <= maxSpan
+        ) {
+          currentEndIdx++;
+        }
+        currentEndIdx = Math.max(currentStartIdx + 1, currentEndIdx - 1);
+        segments.push({
+          min: grids[currentStartIdx].coord,
+          max: grids[currentEndIdx].coord
+        });
+        if (currentEndIdx === grids.length - 1) {
+          break;
+        }
+        // overlapping overlap grid as continuity marker
+        currentStartIdx = Math.max(currentStartIdx + 1, currentEndIdx - 1);
+      }
+      return segments;
+    };
+
+    const xGridsSorted = [...project.gridLines].filter(g => g.axis === "X").sort((a,b) => a.coord - b.coord);
+    const yGridsSorted = [...project.gridLines].filter(g => g.axis === "Y").sort((a,b) => a.coord - b.coord);
+    
+    const minXVal = xGridsSorted[0]?.coord ?? 0;
+    const maxXVal = xGridsSorted[xGridsSorted.length - 1]?.coord ?? 12;
+    const minYVal = yGridsSorted[0]?.coord ?? 0;
+    const maxYVal = yGridsSorted[yGridsSorted.length - 1]?.coord ?? 12;
+
+    const spanXVal = maxXVal - minXVal;
+    const spanYVal = maxYVal - minYVal;
+
+    let segsX = [{ min: minXVal, max: maxXVal }];
+    let segsY = [{ min: minYVal, max: maxYVal }];
+
+    const layoutMaxSpan = 18.0;
+
+    if (spanXVal > layoutMaxSpan && spanXVal >= spanYVal) {
+      segsX = getLayoutSegmentsHelper(xGridsSorted, layoutMaxSpan);
+    } else if (spanYVal > layoutMaxSpan && spanYVal > spanXVal) {
+      segsY = getLayoutSegmentsHelper(yGridsSorted, layoutMaxSpan);
+    }
+
     // Foundation layout (only if not empty)
     if (isLevelNotEmpty(fdnLevel.id)) {
-      list.push(
-        { key: "fdn_layout", category: "FOUNDATION_LAYOUT", levelId: fdnLevel.id, title: "FOUNDATION PLAN LAYOUT & GRID ARRANGEMENT" }
-      );
+      if (segsX.length > 1) {
+        segsX.forEach((seg, sIdx) => {
+          list.push({
+            key: `fdn_layout_part_${sIdx}`,
+            category: "FOUNDATION_LAYOUT",
+            levelId: fdnLevel.id,
+            title: `FOUNDATION LAYOUT & GRID ARRANGEMENT - PART ${sIdx + 1} OF ${segsX.length}`,
+            layoutSegment: { minX: seg.min, maxX: seg.max, minY: minYVal, maxY: maxYVal }
+          });
+        });
+      } else if (segsY.length > 1) {
+        segsY.forEach((seg, sIdx) => {
+          list.push({
+            key: `fdn_layout_part_${sIdx}`,
+            category: "FOUNDATION_LAYOUT",
+            levelId: fdnLevel.id,
+            title: `FOUNDATION LAYOUT & GRID ARRANGEMENT - PART ${sIdx + 1} OF ${segsY.length}`,
+            layoutSegment: { minX: minXVal, maxX: maxXVal, minY: seg.min, maxY: seg.max }
+          });
+        });
+      } else {
+        list.push({
+          key: "fdn_layout",
+          category: "FOUNDATION_LAYOUT",
+          levelId: fdnLevel.id,
+          title: "FOUNDATION PLAN LAYOUT & GRID ARRANGEMENT"
+        });
+      }
       
       const lvlCols = project.columns.filter(c => getColLevelId(c) === fdnLevel.id);
       const grpCols = groupLevelColumns(lvlCols, compiledData?.columns || {});
@@ -634,12 +713,34 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
     // For each upper/suspended level, generate the Floor Layout, Column Details, and Beam Details sheets
     upperLevels.forEach(lvl => {
       if (isLevelNotEmpty(lvl.id)) {
-        list.push({
-          key: `floor_layout_${lvl.id}`,
-          category: "FLOOR_LAYOUT",
-          levelId: lvl.id,
-          title: `${lvl.name.toUpperCase()} REINFORCEMENT GA LAYOUT`
-        });
+        if (segsX.length > 1) {
+          segsX.forEach((seg, sIdx) => {
+            list.push({
+              key: `floor_layout_${lvl.id}_part_${sIdx}`,
+              category: "FLOOR_LAYOUT",
+              levelId: lvl.id,
+              title: `${lvl.name.toUpperCase()} REINFORCEMENT GA LAYOUT - PART ${sIdx + 1} OF ${segsX.length}`,
+              layoutSegment: { minX: seg.min, maxX: seg.max, minY: minYVal, maxY: maxYVal }
+            });
+          });
+        } else if (segsY.length > 1) {
+          segsY.forEach((seg, sIdx) => {
+            list.push({
+              key: `floor_layout_${lvl.id}_part_${sIdx}`,
+              category: "FLOOR_LAYOUT",
+              levelId: lvl.id,
+              title: `${lvl.name.toUpperCase()} REINFORCEMENT GA LAYOUT - PART ${sIdx + 1} OF ${segsY.length}`,
+              layoutSegment: { minX: minXVal, maxX: maxXVal, minY: seg.min, maxY: seg.max }
+            });
+          });
+        } else {
+          list.push({
+            key: `floor_layout_${lvl.id}`,
+            category: "FLOOR_LAYOUT",
+            levelId: lvl.id,
+            title: `${lvl.name.toUpperCase()} REINFORCEMENT GA LAYOUT`
+          });
+        }
 
         // Dynamic Columns Details page for this Level (only if columns exist on this specific level)
         const lvlCols = project.columns.filter(c => getColLevelId(c) === lvl.id);
@@ -679,12 +780,34 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
 
     // Roof level sheet section layouts
     if (roofLevel && isLevelNotEmpty(roofLevel.id)) {
-      list.push({
-        key: "roof_layout",
-        category: "ROOF_BEAM_LAYOUT",
-        levelId: roofLevel.id,
-        title: "ROOF RING BEAM GENERAL ARRANGEMENT LAYOUT"
-      });
+      if (segsX.length > 1) {
+        segsX.forEach((seg, sIdx) => {
+          list.push({
+            key: `roof_layout_part_${sIdx}`,
+            category: "ROOF_BEAM_LAYOUT",
+            levelId: roofLevel.id,
+            title: `ROOF RING BEAM GENERAL ARRANGEMENT LAYOUT - PART ${sIdx + 1} OF ${segsX.length}`,
+            layoutSegment: { minX: seg.min, maxX: seg.max, minY: minYVal, maxY: maxYVal }
+          });
+        });
+      } else if (segsY.length > 1) {
+        segsY.forEach((seg, sIdx) => {
+          list.push({
+            key: `roof_layout_part_${sIdx}`,
+            category: "ROOF_BEAM_LAYOUT",
+            levelId: roofLevel.id,
+            title: `ROOF RING BEAM GENERAL ARRANGEMENT LAYOUT - PART ${sIdx + 1} OF ${segsY.length}`,
+            layoutSegment: { minX: minXVal, maxX: maxXVal, minY: seg.min, maxY: seg.max }
+          });
+        });
+      } else {
+        list.push({
+          key: "roof_layout",
+          category: "ROOF_BEAM_LAYOUT",
+          levelId: roofLevel.id,
+          title: "ROOF RING BEAM GENERAL ARRANGEMENT LAYOUT"
+        });
+      }
 
       // Roof columns detailing page (if columns exist on roof Level)
       const lvlCols = project.columns.filter(c => getColLevelId(c) === roofLevel.id);
@@ -789,7 +912,7 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
   };
 
   const scaleY = (y: number) => {
-    return 80 + ((y - minY) / spanY) * 260; // perfect margin height
+    return 80 + ((maxY - y) / spanY) * 260; // Inverted to draw upwards matching Cartesian standard (no flip!)
   };
 
   // Global print function
@@ -920,6 +1043,23 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
     const structuralLineColor = isCad ? "#34d399" : "#16a34a"; // green
     const rebarMainColor = "#ef4444"; // red
     const spacerLineColor = isCad ? "#334155" : "#cbd5e1";
+
+    // Localized coordinates scaling logic that supports segmentation/continuity paginations automatically
+    const localMinX = targetSheet.layoutSegment?.minX ?? minX;
+    const localMaxX = targetSheet.layoutSegment?.maxX ?? maxX;
+    const localMinY = targetSheet.layoutSegment?.minY ?? minY;
+    const localMaxY = targetSheet.layoutSegment?.maxY ?? maxY;
+
+    const localSpanX = Math.max(1, localMaxX - localMinX);
+    const localSpanY = Math.max(1, localMaxY - localMinY);
+
+    const scaleX = (x: number) => {
+      return 100 + ((x - localMinX) / localSpanX) * 600;
+    };
+
+    const scaleY = (y: number) => {
+      return 80 + ((localMaxY - y) / localSpanY) * 260; // Inverted so larger Y is at the top
+    };
 
     return (
       <div 
@@ -1143,6 +1283,68 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
                     <rect x="0" y="0" width="35" height="35" fill="none" stroke="#ef4444" strokeWidth="0.5" strokeDasharray="1,1" />
                     <text x="17" y="17" fill="#ef4444" fontSize="6.5" textAnchor="middle" fontWeight="bold">A193 MESH</text>
                   </g>
+
+                  {/* Rendering continuity/overlap warnings for giant buildings partitioned across layout pages */}
+                  {targetSheet.layoutSegment && (() => {
+                    const indicators: React.ReactNode[] = [];
+                    const seg = targetSheet.layoutSegment;
+                    
+                    // Left Boundary
+                    if (seg.minX > minX) {
+                      const boundaryGrid = xGrids.find(g => Math.abs(g.coord - seg.minX) < 0.05);
+                      const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
+                      const cx = scaleX(seg.minX);
+                      indicators.push(
+                        <g key="cont-left">
+                          <line x1={cx} y1="35" x2={cx} y2="345" stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="5,3" />
+                          <rect x={cx + 4} y="45" width="125" height="13" fill="#1e1b4b" stroke="#f59e0b" strokeWidth="0.5" rx="2" opacity="0.85" />
+                          <text x={cx + 8} y="54" fill="#fbbf24" fontSize="5.5" fontWeight="bold">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
+                        </g>
+                      );
+                    }
+                    
+                    // Right Boundary
+                    if (seg.maxX < maxX) {
+                      const boundaryGrid = xGrids.find(g => Math.abs(g.coord - seg.maxX) < 0.05);
+                      const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
+                      const cx = scaleX(seg.maxX);
+                      indicators.push(
+                        <g key="cont-right">
+                          <line x1={cx} y1="35" x2={cx} y2="345" stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="5,3" />
+                          <rect x={cx - 129} y="45" width="125" height="13" fill="#1e1b4b" stroke="#f59e0b" strokeWidth="0.5" rx="2" opacity="0.85" />
+                          <text x={cx - 125} y="54" fill="#fbbf24" fontSize="5.5" fontWeight="bold">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
+                        </g>
+                      );
+                    }
+
+                    // Bottom Boundary (minY) - Note: y is inverted so minY matches high SVG y (bottom)
+                    if (seg.minY > minY) {
+                      const boundaryGrid = yGrids.find(g => Math.abs(g.coord - seg.minY) < 0.05);
+                      const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
+                      const cy = scaleY(seg.minY);
+                      indicators.push(
+                        <g key="cont-bottom">
+                          <line x1="95" y1={cy} x2="705" y2={cy} stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="5,3" />
+                          <text x="400" y={cy - 6} fill="#fbbf24" fontSize="5.5" fontWeight="bold" textAnchor="middle">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
+                        </g>
+                      );
+                    }
+
+                    // Top Boundary (maxY) - Note: y is inverted so maxY matches low SVG y (top)
+                    if (seg.maxY < maxY) {
+                      const boundaryGrid = yGrids.find(g => Math.abs(g.coord - seg.maxY) < 0.05);
+                      const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
+                      const cy = scaleY(seg.maxY);
+                      indicators.push(
+                        <g key="cont-top">
+                          <line x1="95" y1={cy} x2="705" y2={cy} stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="5,3" />
+                          <text x="400" y={cy + 10} fill="#fbbf24" fontSize="5.5" fontWeight="bold" textAnchor="middle">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
+                        </g>
+                      );
+                    }
+
+                    return indicators;
+                  })()}
 
                 </svg>
                 {/* Scale reference bar */}
@@ -1448,6 +1650,68 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
                     );
                   })}
 
+                  {/* Rendering continuity/overlap warnings for giant buildings partitioned across layout pages */}
+                  {targetSheet.layoutSegment && (() => {
+                    const indicators: React.ReactNode[] = [];
+                    const seg = targetSheet.layoutSegment;
+                    
+                    // Left Boundary
+                    if (seg.minX > minX) {
+                      const boundaryGrid = xGrids.find(g => Math.abs(g.coord - seg.minX) < 0.05);
+                      const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
+                      const cx = scaleX(seg.minX);
+                      indicators.push(
+                        <g key="cont-left">
+                          <line x1={cx} y1="35" x2={cx} y2="345" stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="5,3" />
+                          <rect x={cx + 4} y="45" width="125" height="13" fill="#1e1b4b" stroke="#f59e0b" strokeWidth="0.5" rx="2" opacity="0.85" />
+                          <text x={cx + 8} y="54" fill="#fbbf24" fontSize="5.5" fontWeight="bold">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
+                        </g>
+                      );
+                    }
+                    
+                    // Right Boundary
+                    if (seg.maxX < maxX) {
+                      const boundaryGrid = xGrids.find(g => Math.abs(g.coord - seg.maxX) < 0.05);
+                      const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
+                      const cx = scaleX(seg.maxX);
+                      indicators.push(
+                        <g key="cont-right">
+                          <line x1={cx} y1="35" x2={cx} y2="345" stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="5,3" />
+                          <rect x={cx - 129} y="45" width="125" height="13" fill="#1e1b4b" stroke="#f59e0b" strokeWidth="0.5" rx="2" opacity="0.85" />
+                          <text x={cx - 125} y="54" fill="#fbbf24" fontSize="5.5" fontWeight="bold">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
+                        </g>
+                      );
+                    }
+
+                    // Bottom Boundary (minY) - Note: y is inverted so minY matches high SVG y (bottom)
+                    if (seg.minY > minY) {
+                      const boundaryGrid = yGrids.find(g => Math.abs(g.coord - seg.minY) < 0.05);
+                      const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
+                      const cy = scaleY(seg.minY);
+                      indicators.push(
+                        <g key="cont-bottom">
+                          <line x1="95" y1={cy} x2="705" y2={cy} stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="5,3" />
+                          <text x="400" y={cy - 6} fill="#fbbf24" fontSize="5.5" fontWeight="bold" textAnchor="middle">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
+                        </g>
+                      );
+                    }
+
+                    // Top Boundary (maxY) - Note: y is inverted so maxY matches low SVG y (top)
+                    if (seg.maxY < maxY) {
+                      const boundaryGrid = yGrids.find(g => Math.abs(g.coord - seg.maxY) < 0.05);
+                      const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
+                      const cy = scaleY(seg.maxY);
+                      indicators.push(
+                        <g key="cont-top">
+                          <line x1="95" y1={cy} x2="705" y2={cy} stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="5,3" />
+                          <text x="400" y={cy + 10} fill="#fbbf24" fontSize="5.5" fontWeight="bold" textAnchor="middle">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
+                        </g>
+                      );
+                    }
+
+                    return indicators;
+                  })()}
+
                 </svg>
                 <span className="absolute bottom-2 left-3 font-mono text-[7px] text-gray-500 bg-black/40 px-2 py-0.5 rounded">
                   CAD SCALE: 1:50 METRIC PROJECTIONS
@@ -1471,7 +1735,7 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
                   <span className="text-[7.5px] text-emerald-500 font-normal">DESIGN CODE BS 8110 Compliance checked OK</span>
                 </div>
 
-                <div className="flex-1 overflow-y-auto max-h-[380px] pr-0.5 space-y-4">
+                <div className="flex-1 overflow-y-auto pr-0.5 space-y-4">
                   {beamsSlice.length > 0 ? (
                     beamsSlice.map(group => (
                       <BeamGroupDrawing 
@@ -1569,6 +1833,69 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
                       WALLPLATED ACCORDING TO ROOF PLANS
                     </text>
                   </g>
+
+                  {/* Rendering continuity/overlap warnings for giant buildings partitioned across layout pages */}
+                  {targetSheet.layoutSegment && (() => {
+                    const indicators: React.ReactNode[] = [];
+                    const seg = targetSheet.layoutSegment;
+                    
+                    // Left Boundary
+                    if (seg.minX > minX) {
+                      const boundaryGrid = xGrids.find(g => Math.abs(g.coord - seg.minX) < 0.05);
+                      const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
+                      const cx = scaleX(seg.minX);
+                      indicators.push(
+                        <g key="cont-left">
+                          <line x1={cx} y1="35" x2={cx} y2="345" stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="5,3" />
+                          <rect x={cx + 4} y="45" width="125" height="13" fill="#1e1b4b" stroke="#f59e0b" strokeWidth="0.5" rx="2" opacity="0.85" />
+                          <text x={cx + 8} y="54" fill="#fbbf24" fontSize="5.5" fontWeight="bold">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
+                        </g>
+                      );
+                    }
+                    
+                    // Right Boundary
+                    if (seg.maxX < maxX) {
+                      const boundaryGrid = xGrids.find(g => Math.abs(g.coord - seg.maxX) < 0.05);
+                      const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
+                      const cx = scaleX(seg.maxX);
+                      indicators.push(
+                        <g key="cont-right">
+                          <line x1={cx} y1="35" x2={cx} y2="345" stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="5,3" />
+                          <rect x={cx - 129} y="45" width="125" height="13" fill="#1e1b4b" stroke="#f59e0b" strokeWidth="0.5" rx="2" opacity="0.85" />
+                          <text x={cx - 125} y="54" fill="#fbbf24" fontSize="5.5" fontWeight="bold">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
+                        </g>
+                      );
+                    }
+
+                    // Bottom Boundary (minY) - Note: y is inverted so minY matches high SVG y (bottom)
+                    if (seg.minY > minY) {
+                      const boundaryGrid = yGrids.find(g => Math.abs(g.coord - seg.minY) < 0.05);
+                      const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
+                      const cy = scaleY(seg.minY);
+                      indicators.push(
+                        <g key="cont-bottom">
+                          <line x1="95" y1={cy} x2="705" y2={cy} stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="5,3" />
+                          <text x="400" y={cy - 6} fill="#fbbf24" fontSize="5.5" fontWeight="bold" textAnchor="middle">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
+                        </g>
+                      );
+                    }
+
+                    // Top Boundary (maxY) - Note: y is inverted so maxY matches low SVG y (top)
+                    if (seg.maxY < maxY) {
+                      const boundaryGrid = yGrids.find(g => Math.abs(g.coord - seg.maxY) < 0.05);
+                      const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
+                      const cy = scaleY(seg.maxY);
+                      indicators.push(
+                        <g key="cont-top">
+                          <line x1="95" y1={cy} x2="705" y2={cy} stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="5,3" />
+                          <text x="400" y={cy + 10} fill="#fbbf24" fontSize="5.5" fontWeight="bold" textAnchor="middle">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
+                        </g>
+                      );
+                    }
+
+                    return indicators;
+                  })()}
+
                 </svg>
               </div>
             </div>
@@ -1589,7 +1916,7 @@ export default function DetailingViewer({ project }: DetailingViewerProps) {
                   <span>DESIGN RULES : BS 8110 COMPLIANT</span>
                 </div>
 
-                <div className="flex-1 overflow-y-auto max-h-[380px] pr-0.5 space-y-4">
+                <div className="flex-1 overflow-y-auto pr-0.5 space-y-4">
                   {beamsSlice.length > 0 ? (
                     beamsSlice.map(group => (
                       <BeamGroupDrawing 
