@@ -913,7 +913,11 @@ export default function App() {
         )}
 
         {activeWorkspaceTab === "detailing" && (
-          <DetailingViewer project={project} showAlert={showAlert} />
+          <DetailingViewer 
+            project={project} 
+            showAlert={showAlert} 
+            onUpdateProject={(p) => setProject(p)} 
+          />
         )}
 
         {activeWorkspaceTab === "calcs" && (

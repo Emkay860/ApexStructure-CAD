@@ -662,6 +662,7 @@ function ColumnGroupDrawing({ colGroup, isCad, structuralLineColor }: {
 interface DetailingViewerProps {
   project: Project;
   showAlert?: (title: string, message: string) => void;
+  onUpdateProject?: (project: Project) => void;
 }
 
 interface CompiledData {
@@ -674,15 +675,15 @@ interface CompiledData {
   cementBags: number;
 }
 
-export default function DetailingViewer({ project, showAlert }: DetailingViewerProps) {
+export default function DetailingViewer({ project, showAlert, onUpdateProject }: DetailingViewerProps) {
   const [activeSheetIndex, setActiveSheetIndex] = useState<number>(1);
   const [showPrintIframeModal, setShowPrintIframeModal] = useState<boolean>(false);
   const [cadBackground, setCadBackground] = useState<"cad" | "paper">("paper");
 
   // Interactive Title Block customizable field states
-  const [titleBlockClient, setTitleBlockClient] = useState<string>("MR. ABDULRASHEED NUNU");
-  const [titleBlockClientSub, setTitleBlockClientSub] = useState<string>("76 BABATUNDE IDIAGBON, TANKE, ILORIN.");
-  const [titleBlockProject, setTitleBlockProject] = useState<string>("COMMERCIAL BUILDING");
+  const [titleBlockClient, setTitleBlockClient] = useState<string>(() => project.client || "MR. ABDULRASHEED NUNU");
+  const [titleBlockClientSub, setTitleBlockClientSub] = useState<string>(() => project.location || "76 BABATUNDE IDIAGBON, TANKE, ILORIN.");
+  const [titleBlockProject, setTitleBlockProject] = useState<string>(() => project.name || "COMMERCIAL BUILDING");
   const [titleBlockCompany, setTitleBlockCompany] = useState<string>("EVOLACE INFRATECH");
   const [titleBlockAddress, setTitleBlockAddress] = useState<string>("15, Abikan Estate, Ilorin, Kwara State");
   const [titleBlockPhone, setTitleBlockPhone] = useState<string>("TEL. 0802 529 5988");
@@ -701,6 +702,30 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
   ]);
   const [showTitleBlockEditor, setShowTitleBlockEditor] = useState<boolean>(true);
   const [titleBlockEditorActiveTab, setTitleBlockEditorActiveTab] = useState<string>("client");
+
+  // Cover Page customizable fields states
+  const [coverTitle, setCoverTitle] = useState<string>("PROPOSED MULTI-STOREY BUILDING PLAN");
+  const [coverSubHeader, setCoverSubHeader] = useState<string>("STRUCTURAL WORKING DRAWING");
+  const [coverMainSubtitle, setCoverMainSubtitle] = useState<string>("STRUCTURAL REBAR DETAILS & SCHEMATICS");
+  const [coverStdText, setCoverStdText] = useState<string>("BS 8110 STRUCTURAL CONCRETE STANDARD");
+  const [coverCorpText, setCoverCorpText] = useState<string>("EVOLACE INFRATECH DESIGN CODES");
+
+  useEffect(() => {
+    if (onUpdateProject) {
+      if (
+        project.client !== titleBlockClient ||
+        project.location !== titleBlockClientSub ||
+        project.name !== titleBlockProject
+      ) {
+        onUpdateProject({
+          ...project,
+          client: titleBlockClient,
+          location: titleBlockClientSub,
+          name: titleBlockProject
+        });
+      }
+    }
+  }, [titleBlockClient, titleBlockClientSub, titleBlockProject, project, onUpdateProject]);
 
   // Staircase Interactive Designer and BS8110 Calculator States
   const [stairRiser, setStairRiser] = useState<number>(150); // mm
@@ -1034,11 +1059,6 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
 
   // Build the dynamic sheets portfolio strictly according to user-requested sections/pages
   const generateDrawingSheetsObj = () => {
-    const list: any[] = [
-      { key: "cover", category: "COVER", title: "COVER PAGE - STRUCTURAL WORKING PLANS" },
-      { key: "notes", category: "NOTES", title: "GENERAL BRIEF TECHNICAL NOTES" }
-    ];
-
     const getLayoutSegmentsHelper = (grids: GridLine[], maxSpan: number = 18.0) => {
       if (grids.length <= 1) return [];
       const minCoord = grids[0].coord;
@@ -1093,11 +1113,13 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
       segsY = getLayoutSegmentsHelper(yGridsSorted, layoutMaxSpan);
     }
 
+    const otherList: any[] = [];
+
     // Foundation layout (only if not empty)
     if (isLevelNotEmpty(fdnLevel.id)) {
       if (segsX.length > 1) {
         segsX.forEach((seg, sIdx) => {
-          list.push({
+          otherList.push({
             key: `fdn_layout_part_${sIdx}`,
             category: "FOUNDATION_LAYOUT",
             levelId: fdnLevel.id,
@@ -1107,7 +1129,7 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
         });
       } else if (segsY.length > 1) {
         segsY.forEach((seg, sIdx) => {
-          list.push({
+          otherList.push({
             key: `fdn_layout_part_${sIdx}`,
             category: "FOUNDATION_LAYOUT",
             levelId: fdnLevel.id,
@@ -1116,7 +1138,7 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
           });
         });
       } else {
-        list.push({
+        otherList.push({
           key: "fdn_layout",
           category: "FOUNDATION_LAYOUT",
           levelId: fdnLevel.id,
@@ -1130,7 +1152,7 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
       const colPageCount = Math.max(1, Math.ceil(grpCols.length / colChunkSize));
       
       for (let i = 0; i < colPageCount; i++) {
-        list.push({
+        otherList.push({
           key: `fdn_details_p${i}`,
           category: "COLUMN_FOUNDATION_DETAILS",
           levelId: fdnLevel.id,
@@ -1142,7 +1164,7 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
 
       // Add Column Rebar Elevation Details sheet (multilevel column reinforcement)
       for (let i = 0; i < colPageCount; i++) {
-        list.push({
+        otherList.push({
           key: `col_elevation_p${i}`,
           category: "COLUMN_REBAR_ELEVATION_DETAILS",
           levelId: fdnLevel.id,
@@ -1154,7 +1176,7 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
     }
 
     // RC Staircase details (kept as a standard constant detail sheet)
-    list.push(
+    otherList.push(
       { key: "staircase", category: "STAIRCASE_DETAILS", title: "RC STAIRCASE REINFORCEMENT SECTIONS & DETAILS" }
     );
 
@@ -1163,7 +1185,7 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
       if (isLevelNotEmpty(lvl.id)) {
         if (segsX.length > 1) {
           segsX.forEach((seg, sIdx) => {
-            list.push({
+            otherList.push({
               key: `floor_layout_${lvl.id}_part_${sIdx}`,
               category: "FLOOR_LAYOUT",
               levelId: lvl.id,
@@ -1173,7 +1195,7 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
           });
         } else if (segsY.length > 1) {
           segsY.forEach((seg, sIdx) => {
-            list.push({
+            otherList.push({
               key: `floor_layout_${lvl.id}_part_${sIdx}`,
               category: "FLOOR_LAYOUT",
               levelId: lvl.id,
@@ -1182,7 +1204,7 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
             });
           });
         } else {
-          list.push({
+          otherList.push({
             key: `floor_layout_${lvl.id}`,
             category: "FLOOR_LAYOUT",
             levelId: lvl.id,
@@ -1196,7 +1218,7 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
         const beamPageCount = Math.max(1, Math.ceil(grpBeams.length / beamChunkSize));
         
         for (let i = 0; i < beamPageCount; i++) {
-          list.push({
+          otherList.push({
             key: `beam_details_${lvl.id}_p${i}`,
             category: "BEAM_DETAILS_FLOOR",
             levelId: lvl.id,
@@ -1212,7 +1234,7 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
     if (roofLevel && isLevelNotEmpty(roofLevel.id)) {
       if (segsX.length > 1) {
         segsX.forEach((seg, sIdx) => {
-          list.push({
+          otherList.push({
             key: `roof_layout_part_${sIdx}`,
             category: "ROOF_BEAM_LAYOUT",
             levelId: roofLevel.id,
@@ -1222,7 +1244,7 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
         });
       } else if (segsY.length > 1) {
         segsY.forEach((seg, sIdx) => {
-          list.push({
+          otherList.push({
             key: `roof_layout_part_${sIdx}`,
             category: "ROOF_BEAM_LAYOUT",
             levelId: roofLevel.id,
@@ -1231,7 +1253,7 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
           });
         });
       } else {
-        list.push({
+        otherList.push({
           key: "roof_layout",
           category: "ROOF_BEAM_LAYOUT",
           levelId: roofLevel.id,
@@ -1245,7 +1267,7 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
       const ringPageCount = Math.max(1, Math.ceil(grpBeams.length / ringChunkSize));
       
       for (let i = 0; i < ringPageCount; i++) {
-        list.push({
+        otherList.push({
           key: `roof_beam_details_p${i}`,
           category: "ROOF_BEAM_REINFORCEMENT_DETAILS",
           levelId: roofLevel.id,
@@ -1256,7 +1278,48 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
       }
     }
 
-    return list.map((sh, idx) => {
+    // Now group otherList to count unique register rows
+    const otherGroups: any[] = [];
+    otherList.forEach((sh) => {
+      const lastGroup = otherGroups[otherGroups.length - 1];
+      if (
+        lastGroup && 
+        lastGroup.category === sh.category && 
+        lastGroup.levelId === sh.levelId
+      ) {
+        lastGroup.sheetCount += 1;
+      } else {
+        otherGroups.push({
+          category: sh.category,
+          levelId: sh.levelId,
+          sheetCount: 1
+        });
+      }
+    });
+
+    const N = otherGroups.length;
+    const pageSize = 15; // comfortably fits on a single drawing sheet
+    // Formula: I >= (2 + N) / (pageSize - 1)
+    const numIndexPages = Math.max(1, Math.ceil((2 + N) / (pageSize - 1)));
+
+    const finalSheetsList: any[] = [
+      { key: "cover", category: "COVER", title: "COVER PAGE - STRUCTURAL WORKING PLANS" }
+    ];
+
+    for (let i = 0; i < numIndexPages; i++) {
+      finalSheetsList.push({
+        key: `index_p${i}`,
+        category: "INDEX",
+        title: `LIST OF DRAWINGS - DRAWING REGISTER ${numIndexPages > 1 ? `(SHEET ${i + 1} OF ${numIndexPages})` : ""}`,
+        chunkIndex: i,
+        totalChunks: numIndexPages
+      });
+    }
+
+    finalSheetsList.push({ key: "notes", category: "NOTES", title: "GENERAL BRIEF TECHNICAL NOTES" });
+    finalSheetsList.push(...otherList);
+
+    return finalSheetsList.map((sh, idx) => {
       const sn = idx + 1;
       const no = sn < 10 ? `0${sn}` : `${sn}`;
       return { ...sh, sn, no };
@@ -1537,110 +1600,465 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
 
           {/* SHEET CONTENT ROUTER */}
           {category === "COVER" && (
-            <div className="flex-1 flex flex-col items-center justify-around text-center py-6">
+            <div className="flex-1 flex flex-col items-center justify-around text-center py-6 select-text">
               <div className="space-y-2 border-b-2 border-dashed border-red-500/40 pb-4 w-full">
-                <h1 className="text-4xl font-extrabold tracking-[0.2em] font-mono uppercase text-red-600">
-                  PROPOSED BUILDING PLAN
-                </h1>
-                <p className="text-sm tracking-widest text-[#64748b] uppercase font-mono max-w-xl mx-auto font-extrabold">
-                  {project.location || "76 BABATUNDE IDIAGBON, TANKE, ILORIN KWARA STATE."}
-                </p>
+                {(() => {
+                  const renderCoverInput = (
+                    val: string,
+                    setVal: (v: string) => void,
+                    styleClasses: string,
+                    placeholder = ""
+                  ) => {
+                    if (printMode) {
+                      return <span className={styleClasses}>{val || placeholder}</span>;
+                    }
+                    return (
+                      <input
+                        type="text"
+                        value={val}
+                        onChange={(e) => setVal(e.target.value)}
+                        placeholder={placeholder}
+                        className={`${styleClasses} bg-transparent border border-dashed border-transparent hover:border-sky-500/50 focus:border-sky-500 focus:bg-sky-500/5 focus:ring-0 rounded outline-none px-1 w-full transition-all text-center`}
+                      />
+                    );
+                  };
+
+                  return (
+                    <>
+                      {renderCoverInput(
+                        coverTitle,
+                        setCoverTitle,
+                        "text-4xl font-extrabold tracking-[0.2em] font-mono uppercase text-red-600",
+                        "PROPOSED BUILDING PLAN"
+                      )}
+                      {renderCoverInput(
+                        titleBlockClientSub,
+                        setTitleBlockClientSub,
+                        "text-sm tracking-widest text-[#64748b] uppercase font-mono max-w-xl mx-auto font-extrabold",
+                        "76 BABATUNDE IDIAGBON, TANKE, ILORIN KWARA STATE."
+                      )}
+                    </>
+                  );
+                })()}
               </div>
 
-              <div className="space-y-4 my-4">
-                <span className={`text-[10px] uppercase font-bold tracking-[0.3em] font-mono px-4 py-1.5 rounded-full border ${isCad ? "border-cyan-800 bg-[#0e213b]/60" : "border-slate-300 bg-slate-50"}`}>
-                  STRUCTURAL WORKING DRAWING
-                </span>
-                <h2 className={`text-3xl font-black uppercase tracking-[0.05em] font-serif ${isCad ? "text-slate-100" : "text-slate-900"}`}>
-                  STRUCTURAL REBAR DETAILS & SCHEMATICS
-                </h2>
-                <div className="text-[10.5px] font-mono text-emerald-500 font-bold uppercase tracking-wider flex items-center justify-center gap-1.5">
-                  <span>BS 8110 STRUCTURAL CONCRETE STANDARD</span>
-                  <span>•</span>
-                  <span>EVOLACE INFRATECH DESIGN CODES</span>
-                </div>
+              <div className="space-y-4 my-4 w-full flex flex-col items-center">
+                {(() => {
+                  const renderCoverInput = (
+                    val: string,
+                    setVal: (v: string) => void,
+                    styleClasses: string,
+                    placeholder = ""
+                  ) => {
+                    if (printMode) {
+                      return <span className={styleClasses}>{val || placeholder}</span>;
+                    }
+                    return (
+                      <input
+                        type="text"
+                        value={val}
+                        onChange={(e) => setVal(e.target.value)}
+                        placeholder={placeholder}
+                        className={`${styleClasses} bg-transparent border border-dashed border-transparent hover:border-sky-500/50 focus:border-sky-500 focus:bg-sky-500/5 focus:ring-0 rounded outline-none px-1 w-full transition-all text-center`}
+                      />
+                    );
+                  };
+
+                  return (
+                    <>
+                      <span className={`text-[10px] uppercase font-bold tracking-[0.3em] font-mono px-4 py-1.5 rounded-full border ${isCad ? "border-cyan-800 bg-[#0e213b]/60" : "border-slate-300 bg-slate-50"} inline-block max-w-md`}>
+                        {renderCoverInput(
+                          coverSubHeader,
+                          setCoverSubHeader,
+                          "text-[10px] bg-transparent text-center font-bold font-mono tracking-[0.3em]",
+                          "STRUCTURAL WORKING DRAWING"
+                        )}
+                      </span>
+                      
+                      {renderCoverInput(
+                        coverMainSubtitle,
+                        setCoverMainSubtitle,
+                        `text-3xl font-black uppercase tracking-[0.05em] font-serif ${isCad ? "text-slate-100" : "text-slate-900"}`,
+                        "STRUCTURAL REBAR DETAILS & SCHEMATICS"
+                      )}
+
+                      <div className="text-[10.5px] font-mono text-emerald-500 font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 w-full max-w-2xl">
+                        <div className="flex-1 flex justify-end">
+                          {renderCoverInput(
+                            coverStdText,
+                            setCoverStdText,
+                            "text-right",
+                            "BS 8110 STRUCTURAL CONCRETE STANDARD"
+                          )}
+                        </div>
+                        <span className="shrink-0">•</span>
+                        <div className="flex-1 flex justify-start">
+                          {renderCoverInput(
+                            coverCorpText,
+                            setCoverCorpText,
+                            "text-left",
+                            "EVOLACE INFRATECH DESIGN CODES"
+                          )}
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               <div className="w-full grid grid-cols-2 gap-8 max-w-3xl border-t-2 border-dashed border-slate-500/20 pt-4 text-left font-mono text-xs">
-                <div className="space-y-1">
-                  <span className="text-[9px] uppercase font-bold text-gray-500 font-sans">CLIENT:</span>
-                  <div className="font-bold uppercase tracking-wide text-zinc-400 select-text">
-                    {project.client || "MR. ABDULRASHEED NUNU"}
-                  </div>
-                </div>
-                <div className="space-y-1 text-right">
-                  <span className="text-[9px] uppercase font-bold text-gray-500 font-sans">STRUCTURAL ENGINEER:</span>
-                  <div className="font-extrabold uppercase tracking-wide text-cyan-400 select-text">
-                    EVOLACE INFRATECH
-                  </div>
-                  <div className="text-[9px] text-[#88888b] leading-tight">
-                    15, Abikan Estate, Ilorin. 0802 529 5988
-                  </div>
-                </div>
+                {(() => {
+                  const renderCoverInput = (
+                    val: string,
+                    setVal: (v: string) => void,
+                    styleClasses: string,
+                    placeholder = ""
+                  ) => {
+                    if (printMode) {
+                      return <span className={styleClasses}>{val || placeholder}</span>;
+                    }
+                    return (
+                      <input
+                        type="text"
+                        value={val}
+                        onChange={(e) => setVal(e.target.value)}
+                        placeholder={placeholder}
+                        className={`${styleClasses} bg-transparent border border-dashed border-transparent hover:border-sky-500/50 focus:border-sky-500 focus:bg-sky-500/5 focus:ring-0 rounded outline-none px-1 w-full transition-all`}
+                      />
+                    );
+                  };
+
+                  return (
+                    <>
+                      <div className="space-y-1">
+                        <span className="text-[9px] uppercase font-bold text-gray-500 font-sans">CLIENT:</span>
+                        <div className="font-bold uppercase tracking-wide text-zinc-400">
+                          {renderCoverInput(
+                            titleBlockClient,
+                            setTitleBlockClient,
+                            "font-bold uppercase tracking-wide text-zinc-400 text-left",
+                            "MR. ABDULRASHEED NUNU"
+                          )}
+                        </div>
+                      </div>
+                      <div className="space-y-1 text-right">
+                        <span className="text-[9px] uppercase font-bold text-gray-500 font-sans">STRUCTURAL ENGINEER:</span>
+                        <div className="font-extrabold uppercase tracking-wide text-cyan-400">
+                          {renderCoverInput(
+                            titleBlockCompany,
+                            setTitleBlockCompany,
+                            "font-extrabold uppercase tracking-wide text-cyan-400 text-right",
+                            "EVOLACE INFRATECH"
+                          )}
+                        </div>
+                        <div className="text-[9px] text-[#88888b] leading-tight flex justify-end">
+                          {renderCoverInput(
+                            titleBlockAddress,
+                            setTitleBlockAddress,
+                            "text-[9.5px] text-[#88888b] text-right max-w-xs",
+                            "15, Abikan Estate, Ilorin. 0802 529 5988"
+                          )}
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               <div className="w-full flex justify-between items-center text-[9px] font-mono text-[#888c94] mt-4 border-t border-slate-500/10 pt-2 shrink-0">
-                <span>PROJECT ID: {project.id}</span>
-                <span>ORIGINAL ISSUE DATE: {project.date || "MAY, 2022"}</span>
-                <span>DRAWINGS SCALE: N.T.S</span>
+                {(() => {
+                  const renderCoverInput = (
+                    val: string,
+                    setVal: (v: string) => void,
+                    styleClasses: string,
+                    placeholder = ""
+                  ) => {
+                    if (printMode) {
+                      return <span className={styleClasses}>{val || placeholder}</span>;
+                    }
+                    return (
+                      <input
+                        type="text"
+                        value={val}
+                        onChange={(e) => setVal(e.target.value)}
+                        placeholder={placeholder}
+                        className={`${styleClasses} bg-transparent border border-dashed border-transparent hover:border-sky-500/50 focus:border-sky-500 focus:bg-sky-500/5 focus:ring-0 rounded outline-none px-1 transition-all`}
+                      />
+                    );
+                  };
+
+                  return (
+                    <>
+                      <span>PROJECT ID: {project.id}</span>
+                      <div className="flex items-center gap-1">
+                        <span>ORIGINAL ISSUE DATE:</span>
+                        {renderCoverInput(
+                          titleBlockDate,
+                          setTitleBlockDate,
+                          "text-[#888c94] font-mono font-bold w-20 text-left",
+                          "MAY, 2022"
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span>DRAWINGS SCALE:</span>
+                        {renderCoverInput(
+                          titleBlockScale,
+                          setTitleBlockScale,
+                          "text-[#888c94] font-mono font-bold w-12 text-left",
+                          "N.T.S"
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+            </div>
+          )}
+
+          {category === "INDEX" && (
+            <div className="flex-1 flex flex-col justify-start p-1.5 text-left font-mono text-[9px] leading-relaxed">
+              <div className="text-center mb-2 shrink-0">
+                <h3 className={`text-sm font-black tracking-wider uppercase underline ${isCad ? "text-cyan-400" : "text-blue-900"}`}>
+                  LIST OF DRAWINGS & DRAWING REGISTER INDEX {(targetSheet?.totalChunks ?? 1) > 1 ? `(SHEET ${(targetSheet?.chunkIndex ?? 0) + 1} OF ${targetSheet?.totalChunks})` : ""}
+                </h3>
+                <p className="text-[7.5px] text-gray-500 font-bold uppercase mt-0.5">
+                  BS 8110 MASTER REGISTER SCHEDULE - AUTOMATIC INDEX GENERATED FROM COMPILED SYSTEM DESIGN DATA
+                </p>
+              </div>
+
+              {/* Grid drawing register list */}
+              <div className="flex-1 border border-zinc-500/20 rounded overflow-hidden flex flex-col">
+                <div className="grid grid-cols-12 bg-zinc-900/40 border-b border-zinc-500/30 text-[8.5px] font-black uppercase text-center py-1.5 select-none text-orange-400">
+                  <span className="col-span-3 text-left pl-3">SHEET RANGE</span>
+                  <span className="col-span-5 text-left pl-1">DRAWING DESCRIPTION / TITLE</span>
+                  <span className="col-span-2">CLASSIFICATION</span>
+                  <span className="col-span-2 font-bold">PAGE BUNDLE</span>
+                </div>
+                
+                <div className="flex-1 overflow-y-auto divide-y divide-zinc-500/10">
+                  {(() => {
+                    const getBaseTitle = (title: string) => {
+                      return title
+                        .replace(/\s*-\s*PART\s+\d+\s+OF\s+\d+/i, "")
+                        .replace(/\s*\(SHEET\s+\d+\s+OF\s+\d+\)/i, "")
+                        .replace(/\s*\d+\s+OF\s+\d+/i, "")
+                        .trim();
+                    };
+
+                    const groupedSheets: any[] = [];
+                    sheets.forEach((sh) => {
+                      const finalNum = sh.sn + titleBlockStartPage - 1;
+                      const isCover = sh.category === "COVER";
+                      const isIndex = sh.category === "INDEX";
+                      const isNotes = sh.category === "NOTES";
+
+                      // Group contiguous sheets sharing same category and levelId
+                      const lastGroup = groupedSheets[groupedSheets.length - 1];
+                      if (
+                        lastGroup && 
+                        lastGroup.category === sh.category && 
+                        lastGroup.levelId === sh.levelId &&
+                        !isCover && !isIndex && !isNotes
+                      ) {
+                        lastGroup.lastFinalNum = finalNum;
+                        lastGroup.sheetCount += 1;
+                        lastGroup.items.push(sh);
+                      } else {
+                        groupedSheets.push({
+                          category: sh.category,
+                          levelId: sh.levelId,
+                          baseTitle: getBaseTitle(sh.title),
+                          firstFinalNum: finalNum,
+                          lastFinalNum: finalNum,
+                          sheetCount: 1,
+                          isCover,
+                          isIndex,
+                          isNotes,
+                          items: [sh]
+                        });
+                      }
+                    });
+
+                    // Paginate
+                    const chunkIdx = targetSheet?.chunkIndex || 0;
+                    const totalChunks = targetSheet?.totalChunks || 1;
+                    const pageSize = 15;
+                    const startIndex = chunkIdx * pageSize;
+                    const endIndex = startIndex + pageSize;
+                    const paginatedGroups = groupedSheets.slice(startIndex, endIndex);
+
+                    // If total chunks > 1 and this slice is shorter than pageSize, we fill with placeholders
+                    const rowsToRender = [...paginatedGroups];
+                    while (rowsToRender.length < pageSize && totalChunks > 1) {
+                      rowsToRender.push({ isPlaceholder: true });
+                    }
+
+                    return rowsToRender.map((group, gIdx) => {
+                      if (group.isPlaceholder) {
+                        return (
+                          <div key={`index-row-placeholder-${gIdx}`} className="grid grid-cols-12 py-1 items-center text-[8.5px] min-h-[19.5px] opacity-10">
+                            <span className="col-span-3 pl-3">--</span>
+                            <span className="col-span-5 pl-1 italic">-- BLANK HEADER SLATE --</span>
+                            <span className="col-span-2 text-center">--</span>
+                            <span className="col-span-2 text-center font-bold">--</span>
+                          </div>
+                        );
+                      }
+
+                      const firstPageCode = group.firstFinalNum < 10 ? `0${group.firstFinalNum}` : `${group.firstFinalNum}`;
+                      const lastPageCode = group.lastFinalNum < 10 ? `0${group.lastFinalNum}` : `${group.lastFinalNum}`;
+                      
+                      let pageNoStr = "";
+                      let spanNote = "";
+                      let rowBgClass = "";
+
+                      const codeLetter = (group.isCover || group.isIndex || group.isNotes) ? "G" : "D";
+                      if (group.sheetCount > 1) {
+                        pageNoStr = `SD/${codeLetter}/${firstPageCode} - ${lastPageCode}`;
+                        spanNote = `sheet ${group.firstFinalNum} - ${group.lastFinalNum}`;
+                        rowBgClass = isCad ? "bg-cyan-950/20" : "bg-sky-500/5";
+                      } else {
+                        pageNoStr = `SD/${codeLetter}/${firstPageCode}`;
+                        spanNote = `sheet ${group.firstFinalNum}`;
+                      }
+
+                      if (group.isCover) {
+                        spanNote = "title cover";
+                      } else if (group.isNotes) {
+                        spanNote = "general codes";
+                      } else if (group.isIndex) {
+                        const idxNum = group.items?.[0]?.chunkIndex ?? 0;
+                        const totNum = group.items?.[0]?.totalChunks ?? 1;
+                        spanNote = totNum > 1 ? `index ${idxNum + 1} of ${totNum}` : "current index";
+                      }
+
+                      return (
+                        <div key={`index-row-group-${gIdx}`} className={`grid grid-cols-12 py-1 items-center text-[8.5px] hover:bg-zinc-500/5 ${rowBgClass}`}>
+                          <span className={`col-span-3 font-black pl-3 ${isCad ? "text-cyan-400" : "text-red-700"}`}>
+                            {pageNoStr}
+                          </span>
+                          <span className="col-span-5 pl-1 font-bold uppercase truncate pr-2" title={group.baseTitle}>
+                            {group.baseTitle}
+                          </span>
+                          <span className="col-span-2 text-center text-zinc-400 text-[7px] uppercase font-bold truncate">
+                            {group.category?.replace(/_/g, " ")}
+                          </span>
+                          <span className="col-span-2 text-center text-emerald-500 font-bold text-[7.5px] truncate px-1">
+                            {spanNote}
+                          </span>
+                        </div>
+                      );
+                    });
+                  })()}
+                </div>
+              </div>
+              
+              <div className="mt-2 text-[7.5px] p-1 border border-zinc-500/10 rounded bg-zinc-950/10 text-slate-500 font-mono flex justify-between shrink-0">
+                <span>INDEX SYNTAX VERSION: 4.1.2 REV-C</span>
+                <span>TOTAL COMPILED BLUEPRINT SHEET COUNT: {sheets.length} PAGES BUNDLED</span>
               </div>
             </div>
           )}
 
           {category === "NOTES" && (
-            <div className="flex-1 flex flex-col justify-start p-1.5 text-left font-mono text-[8px] leading-relaxed">
+            <div className="flex-1 flex flex-col justify-start p-1.5 text-left font-mono text-[6px] md:text-[6.5px] leading-relaxed">
               <div className="text-center mb-1 shrink-0">
                 <h3 className={`text-xs font-black tracking-wider uppercase underline ${isCad ? "text-cyan-400" : "text-blue-900"}`}>
-                  GENERAL STRUCTURAL NOTES & DESIGN SPECIFICATIONS
+                  GENERAL DESIGN NOTES & STRUCTURAL BRIEF SPECIFICATIONS
                 </h3>
+                <p className="text-[7px] text-gray-500 font-bold uppercase mt-0.5 select-none">
+                  COMPLIANCE MANDATES: CONTRACTOR MUST STUDY AND COMPLY WITH ALL DIRECTIVES DETAILED BELOW BEFORE STARTING CONCRETE WORK
+                </p>
               </div>
 
-              {/* 4-column elegant general drafting notes as shown in GA.pdf page 3 */}
-              <div className="flex-1 grid grid-cols-4 gap-3 overflow-hidden text-justify">
+              {/* 5-column fully structured general drafting notes as shown in the requested layout manual */}
+              <div className="flex-1 grid grid-cols-5 gap-2.5 overflow-hidden text-justify">
                 
                 {/* Column 1: General provisions */}
                 <div className="space-y-1">
-                  <div className="font-bold border-b border-orange-500/30 text-[8.5px] pb-0.5 text-orange-400 uppercase">1. General Directives</div>
-                  <p>1.1. All methods, materials and workmanship shall strictly conform to the dictates of good structural engineering practice and COREN standards.</p>
-                  <p>1.2. The building contractor should notify the site engineer immediately of any on-site grid or structural dimension discrepancy.</p>
-                  <p>1.3. Do not scale measurements directly from paper layout drawings. Only rely on specified dimensions.</p>
+                  <div className="font-extrabold border-b border-orange-500/30 text-[7.5px] pb-0.5 text-orange-400 uppercase select-none">A. General Directives</div>
+                  <p>1. All methods, materials and workmanship shall follow the dictates of good construction practice.</p>
+                  <p>2. All work indicated on these drawings shall be performed by qualified contractors experienced in tower and foundation construction works.</p>
+                  <p>3. The contractor shall notify BTL immediately of any installation interferences. All new work shall accommodate existing conditions. Details not specifically shown on the drawings shall follow similar details for this job.</p>
+                  <p>4. Any substitutions must conform to the requirements of these notes and specifications, and should be similar to those shown. All substitutions shall be submitted to BTL for review and approval prior to fabrication.</p>
+                  <p>5. Verify all existing conditions and dimensions shown on these drawings before starting work. Do not obtain dimensions from scaling the drawings.</p>
+                  <p>6. All work shall be done in accordance with local codes and safety regulations.</p>
+                  <p>7. The contractor is responsible for the design and the execution of all miscellaneous shoring, bracing, temporary supports, etc. necessary to provide a complete and stable structure as shown on these drawings.</p>
+                  <p>8. The contractor's proposed installation shall not interfere, nor deny access to any existing operational and safety equipment.</p>
+                  <p>9. All dimensions are in meters and millimeters unless noted otherwise.</p>
+                  
+                  <div className="font-extrabold border-b border-orange-500/30 text-[7px] pt-1 pb-0.5 text-orange-400 uppercase select-none">Codes & Standards</div>
+                  <p>1. BS 8110 - Structural Use of Concrete. Code of practice for design and construction.</p>
+                  <p>2. BS 8110 : Part 1 : 1997 Detailing Manual.</p>
                 </div>
 
-                {/* Column 2: Concrete Grade */}
+                {/* Column 2: Concrete Notes */}
                 <div className="space-y-1">
-                  <div className="font-bold border-b border-orange-500/30 text-[8.5px] pb-0.5 text-orange-400 uppercase">2. Concrete Work</div>
-                  <p>2.1. Maximum aggregates size to be 20mm unless noted otherwise. Concrete to have minimum compressive strength of 25MPa at 28 days.</p>
-                  <p>2.2. Standard mix ratio 1:2:4 for slabs and ring beams. 1:1.5:3 for columns and heavily loaded girders.</p>
-                  <p>2.3. Water-cement ratio strictly capped to <strong>0.45</strong>.</p>
+                  <div className="font-extrabold border-b border-orange-500/30 text-[7.5px] pb-0.5 text-orange-400 uppercase select-none">B. Concrete Works</div>
+                  <p>1. Concrete to have a minimum compressive strength of 25MPa at 28 days.</p>
+                  <p>2. Maximum allowed water/cement ratio = 0.45.</p>
+                  <p>3. Cement type Ordinary Portland Cement. Maximum aggregate size 20mm.</p>
+                  <p>4. Concrete cover for foundation should be minimum of 50mm and other structural members to be 25mm unless noted otherwise.</p>
+                  <p>5. Blinding to have a minimum compressive strength of 15MPa.</p>
+                  <p>6. All rebar to be Grade 460.</p>
+                  <p>7. All rebar (horizontal & vertical) shall be securely wire tied to prevent displacement during pouring of concrete.</p>
+                  <p>8. Concrete shall be consolidated using a mechanical vibrator.</p>
+                  <p>9. Cold construction joints to be thoroughly roughened, cleaned & wetted prior to second pour.</p>
+                  <p>10. Reinforcement is presented diagrammatically and is not necessarily in true projection. Provide reinforcement per annotation on the drawings. Set reinforcement at equal centers where spacing is not indicated.</p>
+                  <p>11. Do not splice reinforcement unless permitted on the drawings. Do not weld reinforcement.</p>
                 </div>
 
-                {/* Column 3: Covers & Reinforcement standards */}
+                {/* Column 3: Rebar notation & Concrete details */}
                 <div className="space-y-1">
-                  <div className="font-bold border-b border-orange-500/30 text-[8.5px] pb-0.5 text-orange-400 uppercase">3. Concrete Covers & Rebars</div>
-                  <p>3.1. Nominal structural concrete covers:</p>
-                  <ul className="list-disc pl-3 leading-snug">
-                    <li>PAD BASES / FOUNDATION: 50mm</li>
-                    <li>SUPPORT COLUMNS: 30mm</li>
-                    <li>CONCRETE BEAMS / LINTELS: 25mm</li>
-                    <li>SUSPENDED SLABS: 20mm</li>
+                  <div className="font-extrabold border-b border-orange-500/30 text-[7.5px] pb-0.5 text-orange-400 uppercase select-none">C. Rebar & Specifications</div>
+                  <p>12. Roughen & thoroughly clean surface of all existing concrete at interface with new concrete.</p>
+                  <p>13. Bar Notations:</p>
+                  <ul className="list-none pl-1 leading-snug space-y-0.5 font-bold">
+                    <li>• R = Denotes Mild Steel to BS4449 (mm size)</li>
+                    <li>• Y = Denotes High Yield, High Bond to BS4449</li>
+                    <li>• T1 = Near Top</li>
+                    <li>• T2 = Top</li>
+                    <li>• B1 = Bottom</li>
+                    <li>• B2 = Near Bottom</li>
                   </ul>
-                  <p>3.2. Deformed high-yield steel reinforcement bars shall comply with <strong>BS 4449 Grade 460</strong>.</p>
+                  <p>14. All blinding and mass concrete to be 1:3:6 (cement-sand-coarse aggregate) Grade 20.</p>
+                  <p>15. Maximum size of aggregate to be 20mm unless otherwise specified. Smaller sized aggregate should be considered for structural members.</p>
+                  <p>16. Where holes, fixing etc. are required, bars may be displaced slightly to accommodate these but they must not be cut or removed.</p>
+                  <p>17. A request for inspection should be sent to the engineer ahead of concrete works to the agreed milestone.</p>
                 </div>
 
                 {/* Column 4: Foundation details */}
                 <div className="space-y-1">
-                  <div className="font-bold border-b border-orange-500/30 text-[8.5px] pb-0.5 text-orange-400 uppercase">4. Foundation & Soils</div>
-                  <p>4.1. Foundation design is based on assumed soil bearing capacity of <strong>150 kN/m²</strong>.</p>
-                  <p>4.2. Clear all topsoil before placing hardcore rock material. Provide 50mm plain concrete blinding layer Grade 15 below pad bases.</p>
-                  <p>4.3. Double coiled spring washers or lock nuts must be provided on all structural joint bolt assemblies.</p>
+                  <div className="font-extrabold border-b border-orange-500/30 text-[7.5px] pb-0.5 text-orange-400 uppercase select-none">D. Foundation & Soil</div>
+                  <p>1. Remove all the topsoil under. Provide 150mm well rammed and consolidated naturally occurring hardcore material or rock laterite under all ground bearing slabs. Well consolidated selected fill or mass concrete to be used to make up levels where necessary as agreed with the engineer. For fill layers, do not exceed 225mm thickness per lift.</p>
+                  <p>2. Where bad ground is encountered below foundation level, the difference in level between approved bearing stratum and original level is to be made up using mass concrete.</p>
+                  <p>3. Foundations have been designed to a minimum of 150kPa bearing capacity at service level.</p>
+                  <p>4. Foundation design is based on local site history and is assumed to be stable.</p>
+                  <p>5. Backfill after foundation works should be laterite and should be done in compacted layers.</p>
+                </div>
+
+                {/* Column 5: Steel Work & Blockwork */}
+                <div className="space-y-1">
+                  <div className="font-extrabold border-b border-orange-500/30 text-[7.5px] pb-0.5 text-orange-400 uppercase select-none">E. Structural Steel Work</div>
+                  <p>1. All structural steelwork shall be mild steel to BS 4360 Grade 43A except hollow sections which comply with Grade 43C.</p>
+                  <p>2. Welding, fabrication and erection of structural steelwork shall conform to BS 449 Part 2. All welds are 6mm continuous fillet weld unless noted otherwise.</p>
+                  <p>3. Bolts shall be black bolts to BS 4190; washers to BS 4320 provided.</p>
+                  <p>4. Steel surfaces in contact with aluminium sheeting to receive two coats of bitumastic paint before fixing.</p>
+                  <p>5. Tension bolts should have double spring washers or lock nuts.</p>
+                  
+                  <div className="font-extrabold border-b border-orange-500/30 text-[7px] pt-1 pb-0.5 text-orange-400 uppercase select-none">F. Blockwork Notes</div>
+                  <p>1. Hollow blockwalls below ground slab level to be filled with mass concrete. Backfilling carried out simultaneously on both sides.</p>
+                  <p>2. Wall thickness of blocks should not be more than 25mm.</p>
+                  <p>3. Minimum crushing strength of block is 2.0 N/mm² at 28 days.</p>
+                  <p>4. Blockwork ties between wall and columns/stanchions provided at every course. Ties: 6mm bar straps 700mm long.</p>
                 </div>
 
               </div>
 
               {/* Compilation Metadata panel */}
-              <div className="mt-2 text-[7.5px] p-1 border border-zinc-500/30 rounded bg-zinc-950/20 text-slate-400 font-mono flex justify-between">
-                <span>STRUCTURAL CODE COMPLIANCE: BS 8110:1997 PARS 1-2 & NIGERIAN CODE METRICS ACCORDED</span>
-                <span>LAST ENGINE SYNC: {compiledData?.compiledAt || "NOT COMPILED"}</span>
+              <div className="mt-1.5 text-[6.5px] p-0.5 border border-zinc-500/20 rounded bg-zinc-950/25 text-slate-400 font-mono flex justify-between shrink-0 select-none">
+                <span>STRUCTURAL CODE COMPLIANCE METRICS ACCORDED TO BS 8110:1997</span>
+                <span>LAST SYNCHRONIZED COMPILED TIMESTAMP: {compiledData?.compiledAt || "AUTOMATICALLY DETAILED"}</span>
               </div>
             </div>
           )}
@@ -4307,30 +4725,36 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
                 </div>
 
                 {/* Tab navigation headers */}
-                <div className="grid grid-cols-4 gap-0.5 bg-zinc-950 p-0.5 rounded border border-zinc-850/80 font-mono">
+                <div className="grid grid-cols-5 gap-0.5 bg-zinc-950 p-0.5 rounded border border-zinc-850/80 font-mono">
                   <button 
                     onClick={() => setTitleBlockEditorActiveTab("client")}
-                    className={`py-1 rounded text-[9px] font-black transition-all truncate border cursor-pointer ${titleBlockEditorActiveTab === "client" ? "bg-zinc-900 text-cyan-400 border-cyan-800/20" : "text-zinc-500 border-transparent hover:text-zinc-300"}`}
+                    className={`py-1 rounded text-[8px] font-black transition-all truncate border cursor-pointer ${titleBlockEditorActiveTab === "client" ? "bg-zinc-900 text-cyan-400 border-cyan-800/20" : "text-zinc-500 border-transparent hover:text-zinc-300"}`}
                   >
                     👤 CLIENT
                   </button>
                   <button 
                     onClick={() => setTitleBlockEditorActiveTab("company")}
-                    className={`py-1 rounded text-[9px] font-black transition-all truncate border cursor-pointer ${titleBlockEditorActiveTab === "company" ? "bg-zinc-900 text-cyan-400 border-cyan-800/20" : "text-zinc-500 border-transparent hover:text-zinc-300"}`}
+                    className={`py-1 rounded text-[8px] font-black transition-all truncate border cursor-pointer ${titleBlockEditorActiveTab === "company" ? "bg-zinc-900 text-cyan-400 border-cyan-800/20" : "text-zinc-500 border-transparent hover:text-zinc-300"}`}
                   >
-                    🏢 COMPANY
+                    🏢 CO.
                   </button>
                   <button 
                     onClick={() => setTitleBlockEditorActiveTab("stats")}
-                    className={`py-1 rounded text-[9px] font-black transition-all truncate border cursor-pointer ${titleBlockEditorActiveTab === "stats" ? "bg-zinc-900 text-cyan-400 border-cyan-800/20" : "text-zinc-500 border-transparent hover:text-zinc-300"}`}
+                    className={`py-1 rounded text-[8px] font-black transition-all truncate border cursor-pointer ${titleBlockEditorActiveTab === "stats" ? "bg-zinc-900 text-cyan-400 border-cyan-800/20" : "text-zinc-500 border-transparent hover:text-zinc-300"}`}
                   >
                     📊 STATS
                   </button>
                   <button 
-                    onClick={() => setTitleBlockEditorActiveTab("revisions")}
-                    className={`py-1 rounded text-[9px] font-black transition-all truncate border cursor-pointer ${titleBlockEditorActiveTab === "revisions" ? "bg-zinc-900 text-cyan-400 border-cyan-800/20" : "text-zinc-500 border-transparent hover:text-zinc-300"}`}
+                    onClick={() => setTitleBlockEditorActiveTab("cover")}
+                    className={`py-1 rounded text-[8px] font-black transition-all truncate border cursor-pointer ${titleBlockEditorActiveTab === "cover" ? "bg-zinc-900 text-cyan-400 border-cyan-800/20" : "text-zinc-500 border-transparent hover:text-zinc-300"}`}
                   >
-                    🔄 REVISIONS
+                    📚 COVER
+                  </button>
+                  <button 
+                    onClick={() => setTitleBlockEditorActiveTab("revisions")}
+                    className={`py-1 rounded text-[8px] font-black transition-all truncate border cursor-pointer ${titleBlockEditorActiveTab === "revisions" ? "bg-zinc-900 text-cyan-400 border-cyan-800/20" : "text-zinc-500 border-transparent hover:text-zinc-300"}`}
+                  >
+                    🔄 REV
                   </button>
                 </div>
 
@@ -4365,6 +4789,61 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
                           value={titleBlockProject}
                           onChange={(e) => setTitleBlockProject(e.target.value)}
                           placeholder="e.g. COMMERCIAL BUILDING"
+                          className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-700 focus:outline-none focus:border-cyan-500/50 font-sans"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {titleBlockEditorActiveTab === "cover" && (
+                    <div className="space-y-2.5">
+                      <div>
+                        <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">Cover Page Building Title</label>
+                        <input 
+                          type="text" 
+                          value={coverTitle}
+                          onChange={(e) => setCoverTitle(e.target.value)}
+                          placeholder="e.g. PROPOSED BUILDING PLAN"
+                          className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-700 focus:outline-none focus:border-cyan-500/50 font-sans"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">Theme Capsule Badge</label>
+                        <input 
+                          type="text" 
+                          value={coverSubHeader}
+                          onChange={(e) => setCoverSubHeader(e.target.value)}
+                          placeholder="e.g. STRUCTURAL WORKING DRAWING"
+                          className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-700 focus:outline-none focus:border-cyan-500/50 font-sans"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">Sub-Theme Headline</label>
+                        <input 
+                          type="text" 
+                          value={coverMainSubtitle}
+                          onChange={(e) => setCoverMainSubtitle(e.target.value)}
+                          placeholder="e.g. STRUCTURAL REBAR DETAILS & SCHEMATICS"
+                          className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-700 focus:outline-none focus:border-cyan-500/50 font-sans"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">Standards Directive Line</label>
+                        <input 
+                          type="text" 
+                          value={coverStdText}
+                          onChange={(e) => setCoverStdText(e.target.value)}
+                          placeholder="e.g. BS 8110 STRUCTURAL CONCRETE STANDARD"
+                          className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-700 focus:outline-none focus:border-cyan-500/50 font-sans"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">Design Studio Line</label>
+                        <input 
+                          type="text" 
+                          value={coverCorpText}
+                          onChange={(e) => setCoverCorpText(e.target.value)}
+                          placeholder="e.g. EVOLACE INFRATECH DESIGN CODES"
                           className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-700 focus:outline-none focus:border-cyan-500/50 font-sans"
                         />
                       </div>
