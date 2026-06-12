@@ -6,6 +6,7 @@
 import React, { useState } from "react";
 import { GridLine, Column, Beam, Slab, ColumnShape, BlockType, Project, Level } from "../types";
 import { getBlockWallUnitWeight, getSlabBoundarySpans, designFooting } from "../utils/engineering";
+import IntegrityAuditor from "./IntegrityAuditor";
 import { 
   Plus, 
   Trash, 
@@ -89,7 +90,7 @@ export default function CADCanvas({
   // UI states
   const [activeTabTool, setActiveTabTool] = useState<"select" | "column" | "beam" | "slab">("select");
   const [cadBackground, setCadBackground] = useState<"classic" | "light">("classic");
-  const [sidebarTab, setSidebarTab] = useState<"inspector" | "navigator" | "grid" | "levels">("grid");
+  const [sidebarTab, setSidebarTab] = useState<"inspector" | "navigator" | "grid" | "levels" | "integrity">("grid");
   const [checkedIds, setCheckedIds] = useState<{ [key: string]: boolean }>({});
   const [canvasMaximized, setCanvasMaximized] = useState<boolean>(false);
   const [isDragActive, setIsDragActive] = useState<boolean>(false);
@@ -1524,43 +1525,43 @@ EOF`;
         <div className="lg:col-span-1 flex flex-col bg-[#252526] rounded-xl border border-[#2d2d2d] p-4 overflow-auto text-[#d4d4d4] shadow-md text-xs" style={{ minHeight: "650px" }}>
         
         {/* Sidebar Tabs */}
-        <div className="flex border-b border-[#3c3c3c] pb-2 mb-4 gap-1">
+        <div className="flex border-b border-[#3c3c3c] pb-2 mb-4 gap-0.5 overflow-x-auto select-none no-scrollbar">
           <button
             onClick={() => setSidebarTab("grid")}
-            className={`flex-1 py-1 px-1.5 text-center font-mono font-extrabold text-[9.5px] rounded transition-all uppercase cursor-pointer ${
+            className={`flex-1 py-1 px-1 text-center font-mono font-extrabold text-[8.5px] sm:text-[9px] rounded transition-all uppercase cursor-pointer truncate ${
               sidebarTab === "grid"
                 ? "bg-[#007acc] text-white shadow-sm font-black"
                 : "bg-[#2d2d2d] text-[#aaaaaa] hover:bg-[#383838] hover:text-white"
             }`}
             title="Design and manage structural grid spacings"
           >
-            📐 Grid Axes
+            📐 Grid
           </button>
           <button
             onClick={() => setSidebarTab("navigator")}
-            className={`flex-1 py-1 px-1.5 text-center font-mono font-extrabold text-[9.5px] rounded transition-all uppercase cursor-pointer ${
+            className={`flex-1 py-1 px-1 text-center font-mono font-extrabold text-[8.5px] sm:text-[9px] rounded transition-all uppercase cursor-pointer truncate ${
               sidebarTab === "navigator"
                 ? "bg-[#007acc] text-white shadow-sm font-black"
                 : "bg-[#2d2d2d] text-[#aaaaaa] hover:bg-[#383838] hover:text-white"
             }`}
             title="Navigator for structural elements and mass delete actions"
           >
-            🗂️ Navigator
+            🗂️ Nav
           </button>
           <button
             onClick={() => setSidebarTab("inspector")}
-            className={`flex-1 py-1 px-1.5 text-center font-mono font-extrabold text-[9.5px] rounded transition-all uppercase cursor-pointer ${
+            className={`flex-1 py-1 px-1 text-center font-mono font-extrabold text-[8.5px] sm:text-[9px] rounded transition-all uppercase cursor-pointer truncate ${
               sidebarTab === "inspector"
                 ? "bg-[#007acc] text-white shadow-sm font-black"
                 : "bg-[#2d2d2d] text-[#aaaaaa] hover:bg-[#383838] hover:text-white"
             }`}
             title="Inspect currently selected element properties"
           >
-            🔍 Inspector
+            🔍 Inspect
           </button>
           <button
             onClick={() => setSidebarTab("levels")}
-            className={`flex-1 py-1 px-1.5 text-center font-mono font-extrabold text-[9.5px] rounded transition-all uppercase cursor-pointer ${
+            className={`flex-1 py-1 px-1 text-center font-mono font-extrabold text-[8.5px] sm:text-[9px] rounded transition-all uppercase cursor-pointer truncate ${
               sidebarTab === "levels"
                 ? "bg-[#007acc] text-white shadow-sm font-black"
                 : "bg-[#2d2d2d] text-[#aaaaaa] hover:bg-[#383838] hover:text-white"
@@ -1568,6 +1569,17 @@ EOF`;
             title="Manage building story levels and structures layout"
           >
             🏢 Stories
+          </button>
+          <button
+            onClick={() => setSidebarTab("integrity")}
+            className={`flex-1 py-1 px-1 text-center font-mono font-extrabold text-[8.5px] sm:text-[9px] rounded transition-all uppercase cursor-pointer truncate ${
+              sidebarTab === "integrity"
+                ? "bg-[#007acc] text-white shadow-sm font-black"
+                : "bg-[#2d2d2d] text-[#aaaaaa] hover:bg-[#383838] hover:text-white"
+            }`}
+            title="Check BS 8110 connectivity & stray frame elements"
+          >
+            🛡️ Audit
           </button>
         </div>
 
@@ -2903,6 +2915,19 @@ EOF`;
                 📂 Open DXF Import Wizard
               </button>
             </div>
+          </div>
+        )}
+
+        {sidebarTab === "integrity" && (
+          <div className="space-y-4 animate-fadeIn">
+            <IntegrityAuditor
+              project={project}
+              activeLevelId={activeLevelId}
+              setActiveLevelId={setActiveLevelId}
+              selectedElement={selectedElement}
+              setSelectedElement={setSelectedElement}
+              showAlert={showAlert}
+            />
           </div>
         )}
       </div>

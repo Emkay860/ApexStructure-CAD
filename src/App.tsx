@@ -24,6 +24,7 @@ import MaterialSettings from "./components/MaterialSettings";
 import BOQTable from "./components/BOQTable";
 import { generateBOQ } from "./utils/boq";
 import AnalysisResults from "./components/AnalysisResults";
+import ProjectsHub from "./components/ProjectsHub";
 import { 
   FolderPlus, 
   Download, 
@@ -188,6 +189,7 @@ export default function App() {
   const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<"workspace" | "detailing" | "calcs" | "boq" | "settings">("workspace");
   const [isSiteOffline, setIsSiteOffline] = useState(!window.navigator.onLine);
   const [selectedElement, setSelectedElement] = useState<{ type: "column" | "beam" | "slab"; id: string } | null>(null);
+  const [isProjectsHubOpen, setIsProjectsHubOpen] = useState(false);
 
   // Global React Custom Alert & Custom Confirm modal state
   const [modalConfig, setModalConfig] = useState<{
@@ -721,6 +723,16 @@ export default function App() {
           {/* Backup Operations controls */}
           <div className="flex flex-wrap items-center gap-1.5">
             
+            {/* Local Projects Hub */}
+            <button
+              onClick={() => setIsProjectsHubOpen(true)}
+              className="p-1 px-2.5 bg-zinc-800 text-[#3fc1ff] hover:text-white rounded border border-blue-500/30 hover:bg-zinc-700 transition-all text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer shadow-md"
+              title="Open local browser Projects Hub database"
+              id="btn_projects_hub"
+            >
+              <FolderPlus className="w-3.5 h-3.5 text-[#3fc1ff]" /> Projects Hub
+            </button>
+
             {/* Template Reset */}
             <button
               onClick={handleResetTemplate}
@@ -728,7 +740,7 @@ export default function App() {
               title="Reset to preloaded clinical template"
               id="btn_reset_clinic"
             >
-              <RefreshCw className="w-3 h-3" /> Reset Template
+              <RefreshCw className="w-3" /> Reset Template
             </button>
 
             {/* Offline backup upload */}
@@ -998,6 +1010,18 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <ProjectsHub
+        isOpen={isProjectsHubOpen}
+        onClose={() => setIsProjectsHubOpen(false)}
+        currentProject={project}
+        onLoadProject={(proj) => {
+          setProject(proj);
+          setActiveLevelId(proj.levels[1]?.id || "lvl_ground");
+        }}
+        showAlert={showAlert}
+        showConfirm={showConfirm}
+      />
 
     </div>
   );
