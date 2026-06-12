@@ -140,25 +140,24 @@ export function designSlab(slab: Slab, gridLines: any[], mats: MaterialPropertie
   }
 
   // Bar selection: 12mm or 10mm reinforcement is typical for slabs in Nigeria
-  let selectedBarSize = 12;
-  if (thickness <= 125) {
-    selectedBarSize = 10;
-  }
+  let selectedBarSize = slab.customBarSize || (thickness <= 125 ? 10 : 12);
 
   const singleBarArea = getBarArea(selectedBarSize);
   // Spacing spacing = (singleBarArea * 1000) / As_req
-  let spacing = Math.floor((singleBarArea * b) / As_req);
+  let spacing = slab.customBarSpacing || Math.floor((singleBarArea * b) / As_req);
   
-  // Round down to standard spacing increments: 150, 200, 250, 300
-  if (spacing > 300) spacing = 300;
-  else if (spacing > 250) spacing = 250;
-  else if (spacing > 200) spacing = 200;
-  else if (spacing > 175) spacing = 175;
-  else if (spacing > 150) spacing = 150;
-  else if (spacing > 125) spacing = 125;
-  else if (spacing > 100) spacing = 100;
-  else {
-    spacing = 100; // Minimum limit or redesign
+  if (!slab.customBarSpacing) {
+    // Round down to standard spacing increments: 150, 200, 250, 300
+    if (spacing > 300) spacing = 300;
+    else if (spacing > 250) spacing = 250;
+    else if (spacing > 200) spacing = 200;
+    else if (spacing > 175) spacing = 175;
+    else if (spacing > 150) spacing = 150;
+    else if (spacing > 125) spacing = 125;
+    else if (spacing > 100) spacing = 100;
+    else {
+      spacing = 100; // Minimum limit or redesign
+    }
   }
 
   const provBottomRebarStr = `Y${selectedBarSize} @ ${spacing} c/c`;
@@ -335,23 +334,35 @@ export function designBeam(beam: Beam, sls: Slab[], gridLines: any[], mats: Mate
 
   // Bar detailing selector: 
   // We recommend standard Nigerian bar counts (typically bars are paired: 2Y16, 3Y16, 4Y16, 2Y20, 3Y20, 4Y20)
-  let bestCount = 2;
-  let bestSize = 16;
+  let bestCount = beam.customMainBarCount || 2;
+  let bestSize = beam.customMainBarSize || 16;
   let acceptableBarPicked = false;
 
-  const barSizesToTry = [12, 16, 20, 25];
-  for (const barSize of barSizesToTry) {
-    const barArea = getBarArea(barSize);
-    for (let count = 2; count <= 6; count++) {
-      const provArea = barArea * count;
-      if (provArea >= As_req) {
-        bestCount = count;
-        bestSize = barSize;
-        acceptableBarPicked = true;
-        break;
+  if (!beam.customMainBarSize && !beam.customMainBarCount) {
+    const barSizesToTry = [12, 16, 20, 25];
+    for (const barSize of barSizesToTry) {
+      const barArea = getBarArea(barSize);
+      for (let count = 2; count <= 6; count++) {
+        const provArea = barArea * count;
+        if (provArea >= As_req) {
+          bestCount = count;
+          bestSize = barSize;
+          acceptableBarPicked = true;
+          break;
+        }
       }
+      if (acceptableBarPicked) break;
     }
-    if (acceptableBarPicked) break;
+  } else {
+    if (beam.customMainBarSize && !beam.customMainBarCount) {
+      const barArea = getBarArea(beam.customMainBarSize);
+      bestCount = Math.max(2, Math.ceil(As_req / barArea));
+    } else if (!beam.customMainBarSize && beam.customMainBarCount) {
+      const count = beam.customMainBarCount;
+      const neededBarArea = As_req / count;
+      const barSizes = [12, 16, 20, 25];
+      bestSize = barSizes.find(s => getBarArea(s) >= neededBarArea) || 25;
+    }
   }
 
   const provSteelMidSpan = `${bestCount}Y${bestSize}`;
@@ -371,31 +382,33 @@ export function designBeam(beam: Beam, sls: Slab[], gridLines: any[], mats: Mate
     vc = vc * Math.pow(mats.fcu / 20, 1/3); // scale capacity with grade
   }
 
-  let linkSpacing = 200; // standard spacing in Nigeria is 200mm c/c or 150mm near supports.
-  let linkSize = 10; // Y10 standard size for beams in Nigeria, Y8 is also used.
+  let linkSpacing = beam.customLinkSpacing || 200; // standard spacing in Nigeria is 200mm c/c or 150mm near supports.
+  let linkSize = beam.customLinkSize || 10; // Y10 standard size for beams in Nigeria, Y8 is also used.
   
-  if (v <= vc + 0.4) {
-    // Provide nominal shear stirrups (sheark links)
-    // Asv / sv = 0.4 * b / (0.95 * fyv)
-    const Asv_min = (0.4 * b * linkSpacing) / (0.95 * mats.fyv);
-    const linkArea = 2 * getBarArea(8); // double legged links e.g. Y8 links or Y10
-    if (linkArea >= Asv_min) {
-      linkSize = 8;
-      linkSpacing = 200;
-    } else {
+  if (!beam.customLinkSpacing && !beam.customLinkSize) {
+    if (v <= vc + 0.4) {
+      // Provide nominal shear stirrups (sheark links)
+      // Asv / sv = 0.4 * b / (0.95 * fyv)
+      const Asv_min = (0.4 * b * linkSpacing) / (0.95 * mats.fyv);
+      const linkArea = 2 * getBarArea(8); // double legged links e.g. Y8 links or Y10
+      if (linkArea >= Asv_min) {
+        linkSize = 8;
+        linkSpacing = 200;
+      } else {
+        linkSize = 10;
+        linkSpacing = 200;
+      }
+    } else if (v <= 0.8 * Math.sqrt(mats.fcu) && v <= 5.0) {
+      // Design links required
+      // Asv / sv = b * (v - vc) / (0.95 * fyv)
+      const reqAsvPerSv = (b * (v - vc)) / (0.95 * mats.fyv);
+      // Find matching link spacing
+      const y10LinkArea = 2 * getBarArea(10); // 157 mm²
+      linkSpacing = Math.floor(y10LinkArea / reqAsvPerSv);
+      if (linkSpacing > 300) linkSpacing = 250;
+      linkSpacing = Math.max(100, Math.min(linkSpacing, 250)); // cap spacing rules
       linkSize = 10;
-      linkSpacing = 200;
     }
-  } else if (v <= 0.8 * Math.sqrt(mats.fcu) && v <= 5.0) {
-    // Design links required
-    // Asv / sv = b * (v - vc) / (0.95 * fyv)
-    const reqAsvPerSv = (b * (v - vc)) / (0.95 * mats.fyv);
-    // Find matching link spacing
-    const y10LinkArea = 2 * getBarArea(10); // 157 mm²
-    linkSpacing = Math.floor(y10LinkArea / reqAsvPerSv);
-    if (linkSpacing > 300) linkSpacing = 250;
-    linkSpacing = Math.max(100, Math.min(linkSpacing, 250)); // cap spacing rules
-    linkSize = 10;
   } else {
     // Shear stress exceeds crushing limit
     return {
@@ -623,24 +636,37 @@ export function designColumn(
 
   // Bar detailing selector: columns must have symmetric bars, at least 4 bars for rectangular
   // Try Y12, Y16, Y20, Y25
-  let selectedMainBarSize = 16; // Standard pillar reinforcement in Nigeria is Y16, occasionally Y12 for light bungalows or Y20/Y25 for multi-storey
-  let selectedBarCount = 4;
+  let selectedMainBarSize = column.customBarSize || 16; // Standard pillar reinforcement in Nigeria is Y16, occasionally Y12 for light bungalows or Y20/Y25 for multi-storey
+  let selectedBarCount = column.customBarCount || 4;
   let steelFound = false;
 
-  const columnBarSizes = [12, 16, 20, 25];
-  for (const barSize of columnBarSizes) {
-    const singleBarArea = getBarArea(barSize);
-    // Counts must be even: 4, 6, 8...
-    for (const count of [4, 6, 8, 10, 12]) {
-      const provAsc = singleBarArea * count;
-      if (provAsc >= Asc_req) {
-        selectedMainBarSize = barSize;
-        selectedBarCount = count;
-        steelFound = true;
-        break;
+  if (!column.customBarSize && !column.customBarCount) {
+    const columnBarSizes = [12, 16, 20, 25];
+    for (const barSize of columnBarSizes) {
+      const singleBarArea = getBarArea(barSize);
+      // Counts must be even: 4, 6, 8...
+      for (const count of [4, 6, 8, 10, 12]) {
+        const provAsc = singleBarArea * count;
+        if (provAsc >= Asc_req) {
+          selectedMainBarSize = barSize;
+          selectedBarCount = count;
+          steelFound = true;
+          break;
+        }
       }
+      if (steelFound) break;
     }
-    if (steelFound) break;
+  } else {
+    if (column.customBarSize && !column.customBarCount) {
+      const singleArea = getBarArea(column.customBarSize);
+      selectedBarCount = Math.max(4, Math.ceil(Asc_req / singleArea));
+      if (selectedBarCount % 2 !== 0) selectedBarCount += 1;
+    } else if (!column.customBarSize && column.customBarCount) {
+      const count = column.customBarCount;
+      const neededBarArea = Asc_req / count;
+      const barSizes = [12, 16, 20, 25];
+      selectedMainBarSize = barSizes.find(s => getBarArea(s) >= neededBarArea) || 25;
+    }
   }
 
   const provAscReal = getBarArea(selectedMainBarSize) * selectedBarCount;
@@ -810,7 +836,7 @@ export function designFooting(
   const reqArea = (P_service * 1.1) / safeBearingCapacity;
 
   // Square footing sizing rounded to nearest 100mm (min 1000mm)
-  let size_mm = Math.ceil(Math.sqrt(Math.max(0.1, reqArea)) * 10) * 100;
+  let size_mm = column.customFootingWidth || Math.ceil(Math.sqrt(Math.max(0.1, reqArea)) * 10) * 100;
   if (size_mm < 1000) size_mm = 1000;
 
   const width = size_mm;
@@ -818,10 +844,12 @@ export function designFooting(
   const provArea = (width * length) / 1000000; // m²
 
   // Thickness dependent on load magnitude
-  let thickness = 300;
-  if (P_service > 350) thickness = 350;
-  if (P_service > 700) thickness = 400;
-  if (P_service > 1100) thickness = 450;
+  let thickness = column.customFootingThickness || 300;
+  if (!column.customFootingThickness) {
+    if (P_service > 350) thickness = 350;
+    if (P_service > 700) thickness = 400;
+    if (P_service > 1100) thickness = 450;
+  }
 
   const actualBearingPressure = P_service / provArea;
 
@@ -834,7 +862,7 @@ export function designFooting(
   const designMoment = (designPressure * projection * projection) / 2; // kNm/m
 
   const nominalCover = 50; // default footing cover of 50mm (Nigerian practice is 50mm-70mm for substructure elements)
-  const barSize = P_service > 600 ? 16 : 12;
+  const barSize = column.customFootingBarSize || (P_service > 600 ? 16 : 12);
   const d = thickness - nominalCover - barSize / 2; // effective depth in mm
 
   const K = (designMoment * 1e6) / (mats.fcu * 1000 * d * d);
@@ -846,9 +874,11 @@ export function designFooting(
   if (reqSteelArea < minSteelArea) reqSteelArea = minSteelArea;
 
   const singleBarArea = getBarArea(barSize);
-  let barSpacing = Math.floor((1000 * singleBarArea) / reqSteelArea / 25) * 25;
-  if (barSpacing > 250) barSpacing = 200;
-  if (barSpacing < 100) barSpacing = 100;
+  let barSpacing = column.customFootingBarSpacing || Math.floor((1000 * singleBarArea) / reqSteelArea / 25) * 25;
+  if (!column.customFootingBarSpacing) {
+    if (barSpacing > 250) barSpacing = 200;
+    if (barSpacing < 100) barSpacing = 100;
+  }
 
   const provSteelArea = (1000 * singleBarArea) / barSpacing;
 

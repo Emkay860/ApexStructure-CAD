@@ -117,6 +117,29 @@ export default function CADCanvas({
   const [dxfImportScale, setDxfImportScale] = useState<number>(0.001); // Millimeter default (1mm = 0.001m)
   const [navigatorShowCurrentFloorOnly, setNavigatorShowCurrentFloorOnly] = useState<boolean>(true);
 
+  const canvasContainerRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    const el = canvasContainerRef.current;
+    if (!el) return;
+
+    const handleWheelEvent = (e: WheelEvent) => {
+      e.preventDefault();
+      const zoomFactor = 0.05;
+      if (e.deltaY < 0) {
+        setZoom(prev => Math.min(4.0, prev + zoomFactor));
+      } else {
+        setZoom(prev => Math.max(0.1, prev - zoomFactor));
+      }
+    };
+
+    el.addEventListener("wheel", handleWheelEvent, { passive: false });
+
+    return () => {
+      el.removeEventListener("wheel", handleWheelEvent);
+    };
+  }, []);
+
   // Auto-switch to properties tab when an element is clicked/selected
   React.useEffect(() => {
     if (selectedElement) {
@@ -695,19 +718,12 @@ EOF`;
 
         {/* CAD Canvas Viewer Container */}
         <div 
+          ref={canvasContainerRef}
           className="flex-1 overflow-hidden p-4 flex items-center justify-center transition-all duration-300 min-h-[640px] xl:min-h-[750px] relative cursor-grab active:cursor-grabbing"
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
           onMouseLeave={handleMouseUp}
-          onWheel={(e) => {
-            const zoomFactor = 0.05;
-            if (e.deltaY < 0) {
-              setZoom(prev => Math.min(4.0, prev + zoomFactor));
-            } else {
-              setZoom(prev => Math.max(0.1, prev - zoomFactor));
-            }
-          }}
           style={{
             backgroundColor: cadBackground === "classic" ? "#090d16" : "#F8FAFC",
             backgroundImage: cadBackground === "classic" 
@@ -2072,6 +2088,119 @@ EOF`;
                       />
                     </div>
 
+                    {/* Column & Footing Overrides */}
+                    <div className="space-y-2 p-2.5 bg-[#141d2e] rounded border border-blue-900/40 text-xs text-[#93c5fd]">
+                      <div className="font-bold text-[#60a5fa] font-mono flex items-center justify-between border-b border-blue-950 pb-1 mb-1.5 uppercase text-[10px]">
+                        <span>🔩 REINFORCEMENT & PAD OVERRIDES</span>
+                      </div>
+                      
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[9px] text-[#aaaaaa] mb-1 font-mono uppercase">Col Bar Size:</label>
+                          <select
+                            value={activeCol.customBarSize || ""}
+                            onChange={(e) => {
+                              const val = e.target.value === "" ? undefined : parseInt(e.target.value);
+                              onUpdateColumn({ ...activeCol, customBarSize: val });
+                            }}
+                            className="w-full px-1.5 py-1 bg-[#0f172a] text-white border border-[#334155] rounded text-[11px] focus:outline-none focus:border-blue-500 font-mono"
+                          >
+                            <option value="">Auto (BS8110)</option>
+                            <option value="12">Y12 Bars</option>
+                            <option value="16">Y16 Bars</option>
+                            <option value="20">Y20 Bars</option>
+                            <option value="25">Y25 Bars</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[9px] text-[#aaaaaa] mb-1 font-mono uppercase">Col Bar Count:</label>
+                          <select
+                            value={activeCol.customBarCount || ""}
+                            onChange={(e) => {
+                              const val = e.target.value === "" ? undefined : parseInt(e.target.value);
+                              onUpdateColumn({ ...activeCol, customBarCount: val });
+                            }}
+                            className="w-full px-1.5 py-1 bg-[#0f172a] text-white border border-[#334155] rounded text-[11px] focus:outline-none focus:border-blue-500 font-mono"
+                          >
+                            <option value="">Auto (BS8110)</option>
+                            <option value="4">4 Bars (Min)</option>
+                            <option value="6">6 Bars</option>
+                            <option value="8">8 Bars</option>
+                            <option value="10">10 Bars</option>
+                            <option value="12">12 Bars</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-800">
+                        <div>
+                          <label className="block text-[9px] text-[#aaaaaa] mb-1 font-mono uppercase">Pad Width (mm):</label>
+                          <input
+                            type="number"
+                            placeholder="Auto"
+                            value={activeCol.customFootingWidth || ""}
+                            onChange={(e) => {
+                              const val = e.target.value === "" ? undefined : parseInt(e.target.value);
+                              onUpdateColumn({ ...activeCol, customFootingWidth: val });
+                            }}
+                            className="w-full px-1.5 py-1 bg-[#0f172a] text-white border border-[#334155] rounded text-[11px] focus:outline-none focus:border-blue-500 font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] text-[#aaaaaa] mb-1 font-mono uppercase">Pad Thkness (mm):</label>
+                          <input
+                            type="number"
+                            placeholder="Auto"
+                            value={activeCol.customFootingThickness || ""}
+                            onChange={(e) => {
+                              const val = e.target.value === "" ? undefined : parseInt(e.target.value);
+                              onUpdateColumn({ ...activeCol, customFootingThickness: val });
+                            }}
+                            className="w-full px-1.5 py-1 bg-[#0f172a] text-white border border-[#334155] rounded text-[11px] focus:outline-none focus:border-blue-500 font-mono"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 pt-1">
+                        <div>
+                          <label className="block text-[9px] text-[#aaaaaa] mb-1 font-mono uppercase">Pad Bar Size:</label>
+                          <select
+                            value={activeCol.customFootingBarSize || ""}
+                            onChange={(e) => {
+                              const val = e.target.value === "" ? undefined : parseInt(e.target.value);
+                              onUpdateColumn({ ...activeCol, customFootingBarSize: val });
+                            }}
+                            className="w-full px-1.5 py-1 bg-[#0f172a] text-white border border-[#334155] rounded text-[11px] focus:outline-none focus:border-blue-500 font-mono"
+                          >
+                            <option value="">Auto (BS8110)</option>
+                            <option value="12">Y12 Rebar</option>
+                            <option value="16">Y16 Rebar</option>
+                            <option value="20">Y20 Rebar</option>
+                            <option value="25">Y25 Rebar</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[9px] text-[#aaaaaa] mb-1 font-mono uppercase">Pad Spacing:</label>
+                          <select
+                            value={activeCol.customFootingBarSpacing || ""}
+                            onChange={(e) => {
+                              const val = e.target.value === "" ? undefined : parseInt(e.target.value);
+                              onUpdateColumn({ ...activeCol, customFootingBarSpacing: val });
+                            }}
+                            className="w-full px-1.5 py-1 bg-[#0f172a] text-white border border-[#334155] rounded text-[11px] focus:outline-none focus:border-blue-500 font-mono"
+                          >
+                            <option value="">Auto (BS8110)</option>
+                            <option value="100">100mm c/c</option>
+                            <option value="125">125mm c/c</option>
+                            <option value="150">150mm c/c</option>
+                            <option value="175">175mm c/c</option>
+                            <option value="200">200mm c/c</option>
+                            <option value="250">250mm c/c</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+
                     {/* Calculation outcomes badge */}
                     {activeCol.calcResult && (
                       <div className={`p-2.5 rounded border text-[10.5px] space-y-1.5 ${
@@ -2273,6 +2402,90 @@ EOF`;
                       />
                     </div>
 
+                    {/* Beam Reinforcement Overrides */}
+                    <div className="space-y-2 p-2.5 bg-[#291e0f] rounded border border-amber-900/40 text-xs text-[#fde047]">
+                      <div className="font-bold text-[#facc15] font-mono flex items-center justify-between border-b border-amber-950 pb-1 mb-1.5 uppercase text-[10px]">
+                        <span>🔩 BEAM REINFORCEMENT OVERRIDES</span>
+                      </div>
+                      
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[9px] text-[#aaaaaa] mb-1 font-mono uppercase">Main Bar Size:</label>
+                          <select
+                            value={activeBm.customMainBarSize || ""}
+                            onChange={(e) => {
+                              const val = e.target.value === "" ? undefined : parseInt(e.target.value);
+                              onUpdateBeam({ ...activeBm, customMainBarSize: val });
+                            }}
+                            className="w-full px-1.5 py-1 bg-[#1c120c] text-white border border-[#451a03] rounded text-[11px] focus:outline-none focus:border-amber-500 font-mono"
+                          >
+                            <option value="">Auto (BS8110)</option>
+                            <option value="12">Y12 Bars</option>
+                            <option value="16">Y16 Bars</option>
+                            <option value="20">Y20 Bars</option>
+                            <option value="25">Y25 Bars</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[9px] text-[#aaaaaa] mb-1 font-mono uppercase">Main Bar Count:</label>
+                          <select
+                            value={activeBm.customMainBarCount || ""}
+                            onChange={(e) => {
+                              const val = e.target.value === "" ? undefined : parseInt(e.target.value);
+                              onUpdateBeam({ ...activeBm, customMainBarCount: val });
+                            }}
+                            className="w-full px-1.5 py-1 bg-[#1c120c] text-white border border-[#451a03] rounded text-[11px] focus:outline-none focus:border-amber-500 font-mono"
+                          >
+                            <option value="">Auto (BS8110)</option>
+                            <option value="2">2 Bars (paired)</option>
+                            <option value="3">3 Bars (tension)</option>
+                            <option value="4">4 Bars (tension)</option>
+                            <option value="6">6 Bars (tension)</option>
+                            <option value="8">8 Bars (tension)</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-amber-950">
+                        <div>
+                          <label className="block text-[9px] text-[#aaaaaa] mb-1 font-mono uppercase">Stirrup Size:</label>
+                          <select
+                            value={activeBm.customLinkSize || ""}
+                            onChange={(e) => {
+                              const val = e.target.value === "" ? undefined : parseInt(e.target.value);
+                              onUpdateBeam({ ...activeBm, customLinkSize: val });
+                            }}
+                            className="w-full px-1.5 py-1 bg-[#1c120c] text-white border border-[#451a03] rounded text-[11px] focus:outline-none focus:border-amber-500 font-mono"
+                          >
+                            <option value="">Auto (BS8110)</option>
+                            <option value="8">Y8 links</option>
+                            <option value="10">Y10 links</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[9px] text-[#aaaaaa] mb-1 font-mono uppercase">Stirrup Spacing:</label>
+                          <select
+                            value={activeBm.customLinkSpacing || ""}
+                            onChange={(e) => {
+                              const val = e.target.value === "" ? undefined : parseInt(e.target.value);
+                              onUpdateBeam({ ...activeBm, customLinkSpacing: val });
+                            }}
+                            className="w-full px-1.5 py-1 bg-[#1c120c] text-white border border-[#451a03] rounded text-[11px] focus:outline-none focus:border-amber-500 font-mono"
+                          >
+                            <option value="">Auto (BS8110)</option>
+                            <option value="100">100mm c/c</option>
+                            <option value="125">125mm c/c</option>
+                            <option value="150">150mm c/c</option>
+                            <option value="175">175mm c/c</option>
+                            <option value="200">200mm c/c</option>
+                            <option value="250">250mm c/c</option>
+                            <option value="300">300mm c/c</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Calculation outcomes badge */}
                     {activeBm.calcResult && (
                       <div className={`p-3 rounded border text-xs space-y-2.5 ${
                         activeBm.calcResult.status === "PASS"
@@ -2408,6 +2621,51 @@ EOF`;
                         }}
                         className="w-full px-2 py-1 bg-[#1e1e1e] border border-[#3c3c3c] rounded text-[#f1f1f1] focus:border-[#007acc] focus:ring-1 focus:ring-[#007acc] font-mono focus:outline-none transition-all"
                       />
+                    </div>
+
+                    {/* Slab Reinforcement Overrides */}
+                    <div className="space-y-2 p-2.5 bg-[#1f162e] rounded border border-purple-900/40 text-xs text-[#d8b4fe]">
+                      <div className="font-bold text-[#c084fc] font-mono flex items-center justify-between border-b border-purple-95 border-b-purple-900/40 pb-1 mb-1.5 uppercase text-[10px]">
+                        <span>🔩 SLAB REINFORCEMENT OVERRIDES</span>
+                      </div>
+                      
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[9px] text-[#aaaaaa] mb-1 font-mono uppercase">Rebar Size:</label>
+                          <select
+                            value={activeSl.customBarSize || ""}
+                            onChange={(e) => {
+                              const val = e.target.value === "" ? undefined : parseInt(e.target.value);
+                              onUpdateSlab({ ...activeSl, customBarSize: val });
+                            }}
+                            className="w-full px-1.5 py-1 bg-[#120b22] text-white border border-[#581c87]/50 rounded text-[11px] focus:outline-none focus:border-purple-500 font-mono"
+                          >
+                            <option value="">Auto (BS8110)</option>
+                            <option value="10">Y10 Bars</option>
+                            <option value="12">Y12 Bars</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[9px] text-[#aaaaaa] mb-1 font-mono uppercase">Rebar Spacing:</label>
+                          <select
+                            value={activeSl.customBarSpacing || ""}
+                            onChange={(e) => {
+                              const val = e.target.value === "" ? undefined : parseInt(e.target.value);
+                              onUpdateSlab({ ...activeSl, customBarSpacing: val });
+                            }}
+                            className="w-full px-1.5 py-1 bg-[#120b22] text-white border border-[#581c87]/50 rounded text-[11px] focus:outline-none focus:border-purple-500 font-mono"
+                          >
+                            <option value="">Auto (BS8110)</option>
+                            <option value="100">100mm c/c</option>
+                            <option value="125">125mm c/c</option>
+                            <option value="150">150mm c/c</option>
+                            <option value="175">175mm c/c</option>
+                            <option value="200">200mm c/c</option>
+                            <option value="250">250mm c/c</option>
+                            <option value="300">300mm c/c</option>
+                          </select>
+                        </div>
+                      </div>
                     </div>
 
                     {activeSl.calcResult && (

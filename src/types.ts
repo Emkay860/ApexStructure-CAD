@@ -53,6 +53,13 @@ export interface Column {
   axialLoadGk: number; // kN (calculated from dead loads: slab self-weight + beam self-weight + wall + column self-weight)
   axialLoadQk: number; // kN (calculated from live loads: slab live load tributary)
   calcResult?: ColumnCalcResult;
+  // Custom overrides
+  customBarSize?: number;
+  customBarCount?: number;
+  customFootingWidth?: number;
+  customFootingThickness?: number;
+  customFootingBarSize?: number;
+  customFootingBarSpacing?: number;
 }
 
 export interface Beam {
@@ -73,6 +80,11 @@ export interface Beam {
   isCurved?: boolean; // curved geometry indicator
   curveBulge?: number; // arc displacement in meters
   calcResult?: BeamCalcResult;
+  // Custom overrides
+  customMainBarSize?: number;
+  customMainBarCount?: number;
+  customLinkSize?: number;
+  customLinkSpacing?: number;
 }
 
 export interface Slab {
@@ -88,6 +100,9 @@ export interface Slab {
   partitionLoad: number; // kN/m² - typically 1.0 kN/m²
   liveLoad: number; // kN/m² - depends on building type (e.g., 1.5 kN/m²)
   calcResult?: SlabCalcResult;
+  // Custom overrides
+  customBarSize?: number;
+  customBarSpacing?: number;
 }
 
 export interface MaterialProperties {
