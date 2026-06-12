@@ -41,7 +41,8 @@ export default function AnalysisResults({ project }: AnalysisResultsProps) {
   });
 
   // Calculate under-columns footwear (Pad Footings)
-  const lowestLvlId = [...(project.levels || [])].sort((a,b) => a.elevation - b.elevation)[0]?.id || "lvl_ground";
+  const nonFdnLevels = (project.levels || []).filter(l => l.id !== "lvl_foundation" && !l.name.toLowerCase().includes("foundation"));
+  const lowestLvlId = [...nonFdnLevels].sort((a,b) => a.elevation - b.elevation)[0]?.id || "lvl_ground";
   const fdnCols = project.columns.filter(c => !c.levelId || c.levelId === lowestLvlId);
   const footingResults = fdnCols.map(c => {
     const gx = project.gridLines.find(g => g.id === c.gridXId)?.label || "";

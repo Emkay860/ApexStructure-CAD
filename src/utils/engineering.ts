@@ -1029,7 +1029,7 @@ export function aggregateProjectQuantities(project: Project): {
     { id: "lvl_first", name: "First Floor", elevation: 3.0, height: 3.0 },
     { id: "lvl_roof", name: "Roof Level", elevation: 6.0, height: 3.0 }
   ];
-  const lowestLvl = [...levels].sort((a,b) => a.elevation - b.elevation)[0];
+  const lowestLvl = [...levels].filter(l => l.id !== "lvl_foundation" && !l.name.toLowerCase().includes("foundation")).sort((a,b) => a.elevation - b.elevation)[0] || levels[0];
   const fdnCols = project.columns.filter(c => !c.levelId || c.levelId === lowestLvl.id);
   fdnCols.forEach(col => {
     const fdnRes = designFooting(col, project.beams, project.slabs, project.gridLines, project.materials, project.columns, project.levels);

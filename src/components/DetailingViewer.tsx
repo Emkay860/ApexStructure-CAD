@@ -709,6 +709,7 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
   const [stairMainBarSize, setStairMainBarSize] = useState<number>(12); // mm (Y12)
   const [stairMainBarSpacing, setStairMainBarSpacing] = useState<number>(150); // mm
   const [stairStoreyHeight, setStairStoreyHeight] = useState<number>(3.0); // m
+  const [stairFloorsCount, setStairFloorsCount] = useState<number>(5); // floors (e.g. 5 floors multistory)
   const [stairWidth, setStairWidth] = useState<number>(2025); // mm width
   const [stairLiveLoad, setStairLiveLoad] = useState<number>(1.5); // kN/m²
   const [stairFinishes, setStairFinishes] = useState<number>(1.2); // kN/m²
@@ -2294,318 +2295,780 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
           )}
 
           {category === "STAIRCASE_DETAILS" && (
-            <div className="flex-1 flex flex-col justify-start text-left min-h-[620px]">
+            <div className="flex-1 flex flex-col justify-start text-left min-h-[720px]">
               <div className="text-center mb-1.5 select-none shrink-0 border-b border-zinc-800 pb-1 flex justify-between items-center">
                 <h3 className={`text-xs font-black uppercase tracking-widest ${isCad ? "text-cyan-400" : "text-blue-900"} font-mono`}>
-                  📐 SHEET {targetSheet.sheetCode || "04"}: BS 8110 MULTISTORY REINFORCEMENT DRAWING DETAILS
+                  📐 SHEET {targetSheet.sheetCode || "04"}: BS 8110 COMPREHENSIVE MULTISTORY RC STAIRCASE DETAILING SHEET
                 </h3>
                 <span className="text-[9px] bg-cyan-950 text-cyan-400 border border-cyan-800 px-2 py-0.5 rounded font-mono font-bold uppercase tracking-wider">
-                  SCALE: AS SHOWN | {stairStoreyHeight.toFixed(1)}m STOREY
+                  SCALE: AS SHOWN | {stairStoreyHeight.toFixed(1)}m STOREY | {stairFloorsCount} FLOORS COMPACT SYSTEM
                 </span>
               </div>
 
               {/* DRAWING BOARD AREA */}
               <div className={`flex-1 w-full rounded-xl border border-zinc-800 relative overflow-hidden flex items-center justify-center p-2`} style={{ backgroundColor: isCad ? "#090d16" : "#ffffff" }}>
-                <svg width="100%" height="100%" viewBox="0 0 800 620" className="overflow-visible font-mono select-none">
+                <svg width="100%" height="100%" viewBox="0 0 1150 720" className="overflow-visible font-mono select-none">
                   {/* Local Styling Variables */}
                   {(() => {
                     const sol = solveStaircaseDesign();
-                    const concS = isCad ? "#22c55e" : "#1e40af"; // green concrete outline on dark, blue on paper
-                    const rebarS = isCad ? "#06b6d4" : "#0e7490"; // cyan main rebar
-                    const stirrupS = isCad ? "#ec4899" : "#b91c1c"; // pink links on dark, red on paper
-                    const fontC = isCad ? "#ffffff" : "#0f172a"; // text colors
-                    const dimS = isCad ? "#ef4444" : "#dc2626"; // dimension red lines
-                    const subC = isCad ? "#94a3b8" : "#475569"; // slate descriptors
-                    const hatchF = "none";
+                    const concS = isCad ? "#22c55e" : "#1e40af"; // Concrete green outline on CAD, deep blue on paper
+                    const rebarS = isCad ? "#00ffff" : "#0e7490"; // Main rebar cyan on CAD, teal/cyan on paper
+                    const stirrupS = isCad ? "#ec4899" : "#b91c1c"; // Links pink on CAD, red on paper
+                    const fontC = isCad ? "#ffffff" : "#0f172a"; // Main font
+                    const dimS = isCad ? "#ef4444" : "#dc2626"; // Dimensions red/coral
+                    const subC = isCad ? "#94a3b8" : "#475569"; // Slate for descriptors
+                    const fillBack = isCad ? "#0c1524" : "#f8fafc"; // Dark/light background elements
 
-                    // Dynamic dimensions
-                    const halfWidth = stairWidth / 2;
+                    const stepsCount = sol.treadsCount; // Default 9 treads / 10 risers
                     const totalSPan = sol.effectiveSpan * 1000;
 
-                    // Generator of step profile for Section A-A/B-B
-                    const getSteppedPath = (startX: number, startY: number, w: number, h: number, steps: number, isGoingRight: boolean) => {
-                      const dx = w / steps;
-                      const dy = h / steps;
+                    // Graphic helper to draw a tick mark dimension line
+                    const drawCADDim = (x1: number, y1: number, x2: number, y2: number, offset: number, text: string, isVertical = false) => {
+                      const sx1 = isVertical ? x1 + offset : x1;
+                      const sy1 = isVertical ? y1 : y1 + offset;
+                      const sx2 = isVertical ? x2 + offset : x2;
+                      const sy2 = isVertical ? y2 : y2 + offset;
+
+                      return (
+                        <g key={`dim-${x1}-${y1}-${text}`} opacity="0.85">
+                          {/* Extension lines */}
+                          <line x1={x1} y1={y1} x2={sx1} y2={sy1} stroke={dimS} strokeWidth="0.5" strokeDasharray="2,2" />
+                          <line x1={x2} y1={y2} x2={sx2} y2={sy2} stroke={dimS} strokeWidth="0.5" strokeDasharray="2,2" />
+                          {/* Main Dimension Line */}
+                          <line x1={sx1} y1={sy1} x2={sx2} y2={sy2} stroke={dimS} strokeWidth="0.8" />
+                          {/* Arrow Ticks / Slashes */}
+                          <line x1={sx1 - 3} y1={sy1 + 3} x2={sx1 + 3} y2={sy1 - 3} stroke={dimS} strokeWidth="1" />
+                          <line x1={sx2 - 3} y1={sy2 + 3} x2={sx2 + 3} y2={sy2 - 3} stroke={dimS} strokeWidth="1" />
+                          {/* Dimension Text */}
+                          {isVertical ? (
+                            <text x={sx1 + 5} y={(sy1 + sy2) / 2 + 3} fill={fontC} fontSize="6.5" fontWeight="bold" textAnchor="start">{text}</text>
+                          ) : (
+                            <text x={(sx1 + sx2) / 2} y={sy1 - 4} fill={fontC} fontSize="6.5" fontWeight="bold" textAnchor="middle">{text}</text>
+                          )}
+                        </g>
+                      );
+                    };
+
+                    // Helper to generate a stepped line path
+                    const getSteppedPath = (startX: number, startY: number, stepW: number, stepH: number, numSteps: number, goingRight: boolean) => {
                       let d = `M ${startX} ${startY}`;
                       let cx = startX;
                       let cy = startY;
-                      if (isGoingRight) {
-                        for (let i = 0; i < steps; i++) {
-                          cx += dx;
+                      if (goingRight) {
+                        for (let i = 0; i < numSteps; i++) {
+                          cx += stepW;
                           d += ` H ${cx}`;
-                          cy -= dy;
+                          cy -= stepH;
                           d += ` V ${cy}`;
                         }
                       } else {
-                        for (let i = 0; i < steps; i++) {
-                          cx -= dx;
+                        for (let i = 0; i < numSteps; i++) {
+                          cx -= stepW;
                           d += ` H ${cx}`;
-                          cy -= dy;
+                          cy -= stepH;
                           d += ` V ${cy}`;
                         }
                       }
                       return { path: d, lastX: cx, lastY: cy };
                     };
 
-                    const stepsCount = sol.treadsCount; // say 9 treads/10 risers
-                    const widthFactor = 150; // visual scaling
-                    const heightFactor = 90;
-
                     return (
                       <>
-                        {/* --- SHEET DRAWING ACCENT ARBORS & GRID LINES --- */}
-                        <line x1="400" y1="20" x2="400" y2="600" stroke={isCad ? "#1e293b" : "#e2e8f0"} strokeWidth="0.8" strokeDasharray="5,5" />
-                        <line x1="20" y1="310" x2="780" y2="310" stroke={isCad ? "#1e293b" : "#e2e8f0"} strokeWidth="0.8" strokeDasharray="5,5" />
+                        {/* SHEET BORDER & CAD LINES */}
+                        <rect x="5" y="5" width="1140" height="710" fill="none" stroke={isCad ? "#1e293b" : "#cbd5e1"} strokeWidth="1.5" />
+                        <line x1="390" y1="15" x2="390" y2="705" stroke={isCad ? "#1e283d" : "#e2e8f0"} strokeWidth="0.8" strokeDasharray="4,4" />
+                        <line x1="770" y1="15" x2="770" y2="705" stroke={isCad ? "#1e283d" : "#e2e8f0"} strokeWidth="0.8" strokeDasharray="4,4" />
 
                         {/* ========================================================= */}
-                        {/* 1. TOP-LEFT PANEL: MULTISTORY STAIRWELL GENERAL ARRANGEMENT PLAN (1:25) */}
+                        {/* COLUMN 1: PLAN VIEWS & DEEP BEAM DETAILED SECTION          */}
                         {/* ========================================================= */}
-                        <g transform="translate(10, 10)">
-                          {/* Title block */}
-                          <text x="30" y="25" fill={fontC} fontSize="8.5" fontWeight="black" className="uppercase font-mono">1. STAIRWELL GENERAL ARRANGEMENT Plan</text>
-                          <text x="30" y="35" fill={subC} fontSize="6.5">SCALE: 1:25 | DYNAMIC STAIR WIDTH: {stairWidth} mm</text>
 
-                          {/* Outer brickwalls & Stair flight limits */}
-                          <rect x="40" y="50" width="320" height="230" fill="none" stroke={concS} strokeWidth="1.6" />
+                        {/* 1A. STAIR SYSTEM GENERAL LAYOUT PLAN */}
+                        <g transform="translate(10, 15)">
+                          <text x="30" y="22" fill={fontC} fontSize="8.5" fontWeight="black" className="uppercase font-mono">1. STAIR SYSTEM PLAN VIEW</text>
+                          <text x="30" y="32" fill={subC} fontSize="6">Scale 1:25 | Width: {stairWidth} mm</text>
+
+                          {/* Outer Concrete Slab boundaries */}
+                          <rect x="30" y="45" width="140" height="280" fill="none" stroke={concS} strokeWidth="1.5" />
                           
-                          {/* Stairwell well gap */}
-                          <rect x="40" y="155" width="200" height="20" fill="none" stroke={concS} strokeWidth="1" strokeDasharray="4,2" />
-                          <text x="140" y="167" fill={subC} fontSize="6" textAnchor="middle">STAIR WELL GAP (150mm)</text>
+                          {/* Inner Stair Well gap (150mm equivalent) */}
+                          <rect x="30" y="150" width="120" height="20" fill="none" stroke={concS} strokeWidth="0.8" strokeDasharray="4,2" />
+                          <line x1="30" y1="160" x2="150" y2="160" stroke={concS} strokeWidth="0.8" strokeDasharray="2,2" />
+                          <text x="90" y="163" fill={subC} fontSize="5" textAnchor="middle">STAIRWELL GAP</text>
 
-                          {/* Flight 1 Treads (Going Left-to-Right UP) */}
-                          {Array.from({ length: stepsCount }).map((_, i) => {
-                            const tx = 60 + i * (180 / stepsCount);
+                          {/* Landing beam layout on top */}
+                          <rect x="30" y="45" width="140" height="20" fill={isCad ? "rgba(34, 197, 94, 0.08)" : "#f1f5f9"} stroke={concS} strokeWidth="1" />
+                          <text x="100" y="58" fill={fontC} fontSize="6" fontWeight="bold" textAnchor="middle" letterSpacing="0.5">LANDING BEAM</text>
+
+                          {/* Flight 1 Treads (Going Up Left-to-Right) */}
+                          {Array.from({ length: 10 }).map((_, i) => {
+                            const ty = 170 + i * 15;
                             return (
-                              <g key={`pl-tread-1-${i}`}>
-                                <line x1={tx} y1="50" x2={tx} y2="155" stroke={concS} strokeWidth="0.8" />
-                                {i === 0 && <text x={tx + 5} y="62" fill={subC} fontSize="5">{i + 1}</text>}
-                                {i === stepsCount - 1 && <text x={tx - 10} y="62" fill={subC} fontSize="5">{stepsCount}</text>}
+                              <g key={`pla-tread-1-${i}`}>
+                                <line x1="30" y1={ty} x2="90" y2={ty} stroke={concS} strokeWidth="0.7" />
+                                {i === 0 && <text x="35" y={ty + 11} fill={subC} fontSize="5">1</text>}
+                                {i === 9 && <text x="35" y={ty + 11} fill={subC} fontSize="5">10</text>}
                               </g>
                             );
                           })}
 
-                          {/* Flight 2 Treads (Going Right-to-Left UP) */}
-                          {Array.from({ length: stepsCount }).map((_, i) => {
-                            const tx = 60 + (stepsCount - 1 - i) * (180 / stepsCount);
+                          {/* Flight 2 Treads (Going Up Right-to-Left) */}
+                          {Array.from({ length: 10 }).map((_, i) => {
+                            const ty = 45 + i * 10.5;
+                            if (ty < 150) {
+                              return (
+                                <g key={`pla-tread-2-${i}`}>
+                                  <line x1="90" y1={ty} x2="150" y2={ty} stroke={concS} strokeWidth="0.7" />
+                                  {i === 0 && <text x="140" y={ty + 8} fill={subC} fontSize="5">11</text>}
+                                </g>
+                              );
+                            }
+                            return null;
+                          })}
+
+                          {/* Center dividing wall line */}
+                          <line x1="90" y1="45" x2="90" y2="150" stroke={concS} strokeWidth="1" />
+                          <line x1="90" y1="170" x2="90" y2="325" stroke={concS} strokeWidth="1" />
+
+                          {/* Arrows flow logic */}
+                          <path d="M 55 310 V 180 H 125 V 80" fill="none" stroke={rebarS} strokeWidth="1.2" strokeDasharray="3,1" />
+                          <circle cx="55" cy="310" r="2.5" fill={rebarS} />
+                          <polygon points="125,75 122,81 128,81" fill={rebarS} />
+                          <text x="65" y="240" fill={rebarS} fontSize="6.5" fontWeight="bold">UP</text>
+
+                          {/* Section cuts indicators matching attached image (A-A and B-B arrows on circles) */}
+                          {/* Cut Line A */}
+                          <line x1="60" y1="38" x2="60" y2="330" stroke={dimS} strokeWidth="0.6" strokeDasharray="6,4,2,4" opacity="0.6" />
+                          <g transform="translate(60, 38)">
+                            <circle cx="0" cy="0" r="5" fill={isCad ? "#1e293b" : "#cbd5e1"} stroke={dimS} strokeWidth="1" />
+                            <polygon points="-3,-2 3,-2 0,3" fill={fontC} />
+                            <text x="10" y="3" fill={fontC} fontSize="6.5" fontWeight="black">A</text>
+                          </g>
+                          <g transform="translate(60, 330)">
+                            <circle cx="0" cy="0" r="5" fill={isCad ? "#1e293b" : "#cbd5e1"} stroke={dimS} strokeWidth="1" />
+                            <polygon points="-3,2 3,2 0,-3" fill={fontC} />
+                            <text x="10" y="3" fill={fontC} fontSize="6.5" fontWeight="black">A</text>
+                          </g>
+
+                          {/* Cut Line B */}
+                          <line x1="120" y1="38" x2="120" y2="330" stroke={dimS} strokeWidth="0.6" strokeDasharray="6,4,2,4" opacity="0.6" />
+                          <g transform="translate(120, 38)">
+                            <circle cx="0" cy="0" r="5" fill={isCad ? "#1e293b" : "#cbd5e1"} stroke={dimS} strokeWidth="1" />
+                            <polygon points="-3,-2 3,-2 0,3" fill={fontC} />
+                            <text x="10" y="3" fill={fontC} fontSize="6.5" fontWeight="black">B</text>
+                          </g>
+                          <g transform="translate(120, 330)">
+                            <circle cx="0" cy="0" r="5" fill={isCad ? "#1e293b" : "#cbd5e1"} stroke={dimS} strokeWidth="1" />
+                            <polygon points="-3,2 3,2 0,-3" fill={fontC} />
+                            <text x="10" y="3" fill={fontC} fontSize="6.5" fontWeight="black">B</text>
+                          </g>
+
+                          {/* Level symbols S, U on bottom */}
+                          <g transform="translate(45, 345)">
+                            <circle cx="0" cy="0" r="6" fill="none" stroke={fontC} strokeWidth="1" />
+                            <text x="0" y="2.5" fill={fontC} fontSize="7.5" fontWeight="heavy" textAnchor="middle">S</text>
+                          </g>
+                          <g transform="translate(135, 345)">
+                            <circle cx="0" cy="0" r="6" fill="none" stroke={fontC} strokeWidth="1" />
+                            <text x="0" y="2.5" fill={fontC} fontSize="7.5" fontWeight="heavy" textAnchor="middle">U</text>
+                          </g>
+
+                          {/* Dimensions */}
+                          {drawCADDim(30, 45, 170, 45, -15, "2025")}
+                          {drawCADDim(30, 45, 30, 325, -13, "5000", true)}
+                        </g>
+
+                        {/* 1B. STAIR REINFORCEMENT PLAN */}
+                        <g transform="translate(200, 15)">
+                          <text x="25" y="22" fill={fontC} fontSize="8.5" fontWeight="black" className="uppercase font-mono">2. REINFORCEMENT PLAN</text>
+                          <text x="25" y="32" fill={subC} fontSize="6">BS 8110 Top & Bottom Mesh arrangements</text>
+
+                          {/* Faint Concrete Boundaries */}
+                          <rect x="25" y="45" width="140" height="280" fill="none" stroke={concS} strokeWidth="0.8" opacity="0.4" strokeDasharray="2,2" />
+                          <line x1="85" y1="45" x2="85" y2="325" stroke={concS} strokeWidth="0.8" opacity="0.4" />
+                          <rect x="25" y="150" width="120" height="20" fill="none" stroke={concS} strokeWidth="0.8" opacity="0.4" />
+
+                          {/* Cyan reinforcement lines indicating heavy reinforcing steel */}
+                          {/* Longitudinal Main Rebars runs */}
+                          <line x1="45" y1="55" x2="45" y2="315" stroke={rebarS} strokeWidth="1.8" />
+                          <line x1="65" y1="55" x2="65" y2="315" stroke={rebarS} strokeWidth="1.8" />
+                          <line x1="105" y1="55" x2="105" y2="315" stroke={rebarS} strokeWidth="1.8" />
+                          <line x1="125" y1="55" x2="125" y2="315" stroke={rebarS} strokeWidth="1.8" />
+
+                          {/* Cross/Distribution rebar layers lines (magenta) */}
+                          {Array.from({ length: 12 }).map((_, i) => {
+                            const ry = 60 + i * 22;
                             return (
-                              <g key={`pl-tread-2-${i}`}>
-                                <line x1={tx} y1="175" x2={tx} y2="280" stroke={concS} strokeWidth="0.8" />
-                                {i === 0 && <text x={tx - 10} y="272" fill={subC} fontSize="5">{i + 1}</text>}
+                              <g key={`re-cross-${i}`}>
+                                <line x1="30" y1={ry} x2="160" y2={ry} stroke={stirrupS} strokeWidth="0.9" opacity="0.8" />
+                                {/* Distribution indicator dots */}
+                                <circle cx="45" cy={ry} r="1.5" fill={rebarS} />
+                                <circle cx="65" cy={ry} r="1.5" fill={rebarS} />
+                                <circle cx="105" cy={ry} r="1.5" fill={rebarS} />
+                                <circle cx="125" cy={ry} r="1.5" fill={rebarS} />
                               </g>
                             );
                           })}
 
-                          {/* Half landing beam & Slab section on right */}
-                          <rect x="240" y="50" width="120" height="230" fill="none" stroke={concS} strokeWidth="1.2" />
-                          <line x1="240" y1="50" x2="240" y2="280" stroke={subC} strokeWidth="1" strokeDasharray="3,1" />
-                          <text x="300" y="165" fill={concS} fontSize="7.5" fontWeight="bold" textAnchor="middle">HALF LANDING</text>
+                          {/* Annotations labels pointing to rebars matching image */}
+                          <g transform="translate(45, 110)">
+                            <line x1="0" y1="0" x2="-35" y2="-10" stroke={fontC} strokeWidth="0.6" />
+                            <circle cx="0" cy="0" r="2" fill={fontC} />
+                            <text x="-40" y="-8" fill={fontC} fontSize="6" fontWeight="bold" textAnchor="end">Y12 05-200</text>
+                          </g>
+                          <g transform="translate(65, 140)">
+                            <line x1="0" y1="0" x2="-55" y2="-5" stroke={fontC} strokeWidth="0.6" />
+                            <circle cx="0" cy="0" r="2" fill={fontC} />
+                            <text x="-58" y="-3" fill={fontC} fontSize="6" fontWeight="bold" textAnchor="end">Y12 04-200</text>
+                          </g>
+                          <g transform="translate(105, 110)">
+                            <line x1="0" y1="0" x2="35" y2="-10" stroke={fontC} strokeWidth="0.6" />
+                            <circle cx="0" cy="0" r="2" fill={fontC} />
+                            <text x="38" y="-8" fill={fontC} fontSize="6" fontWeight="bold" textAnchor="start">Y12 03-200</text>
+                          </g>
+                          <g transform="translate(125, 140)">
+                            <line x1="0" y1="0" x2="35" y2="-5" stroke={fontC} strokeWidth="0.6" />
+                            <circle cx="0" cy="0" r="2" fill={fontC} />
+                            <text x="38" y="-3" fill={fontC} fontSize="6" fontWeight="bold" textAnchor="start">Y12 02-200</text>
+                          </g>
 
-                          {/* Landing beam hidden marker */}
-                          <rect x="340" y="50" width="15" height="230" fill={isCad ? "rgba(239, 68, 68, 0.1)" : "none"} stroke={dimS} strokeWidth="1" strokeDasharray="2,2" />
-                          <text x="347" y="165" fill={dimS} fontSize="6" textAnchor="middle" transform="rotate(90, 347, 165)">BEAM {stairLandingBeamW}x{stairLandingBeamH}</text>
+                          {/* Landing top and bottom distribution label */}
+                          <g transform="translate(95, 230)">
+                            <line x1="0" y1="0" x2="50" y2="15" stroke={fontC} strokeWidth="0.6" />
+                            <circle cx="0" cy="0" r="2" fill={fontC} />
+                            <text x="53" y="18" fill={fontC} fontSize="6" fontWeight="bold" textAnchor="start">Y10-200 T&B</text>
+                          </g>
 
-                          {/* Dimension Lines */}
-                          {/* Overall Width */}
-                          <line x1="40" y1="42" x2="360" y2="42" stroke={dimS} strokeWidth="0.8" />
-                          <line x1="40" y1="39" x2="40" y2="45" stroke={dimS} strokeWidth="0.8" />
-                          <line x1="360" y1="39" x2="360" y2="45" stroke={dimS} strokeWidth="0.8" />
-                          <text x="200" y="38" fill={dimS} fontSize="7" textAnchor="middle" fontWeight="bold">SPAN = {totalSPan} mm</text>
+                          <g transform="translate(45, 260)">
+                            <line x1="0" y1="0" x2="-35" y2="10" stroke={fontC} strokeWidth="0.6" />
+                            <circle cx="0" cy="0" r="2" fill={fontC} />
+                            <text x="-40" y="12" fill={fontC} fontSize="6" fontWeight="bold" textAnchor="end">Y12 08-200</text>
+                          </g>
 
-                          {/* Stair width annotation inside flight */}
-                          <line x1="45" y1="145" x2="45" y2="55" stroke={dimS} strokeWidth="0.7" />
-                          <polygon points="45,55 43,59 47,59" fill={dimS} />
-                          <polygon points="45,145 43,141 47,141" fill={dimS} />
-                          <text x="52" y="105" fill={dimS} fontSize="6.5">W = {stairWidth} mm</text>
+                          <g transform="translate(125, 260)">
+                            <line x1="0" y1="0" x2="35" y2="10" stroke={fontC} strokeWidth="0.6" />
+                            <circle cx="0" cy="0" r="2" fill={fontC} />
+                            <text x="38" y="12" fill={fontC} fontSize="6" fontWeight="bold" textAnchor="start">Y12 01-200</text>
+                          </g>
 
-                          {/* Direction Indicator Flow Line */}
-                          <path d="M 50 102 H 220 V 222 H 50" fill="none" stroke={rebarS} strokeWidth="1.2" strokeDasharray="4,2" />
-                          <polygon points="50,222 55,219 55,225" fill={rebarS} />
-                          <circle cx="50" cy="102" r="3.5" fill={rebarS} />
-                          <text x="100" y="117" fill={rebarS} fontSize="7.5" fontWeight="black">UP (1st Flight)</text>
-                          <text x="100" y="212" fill={rebarS} fontSize="7.5" fontWeight="black">UP (2nd Flight)</text>
-                        </g>
-
-                        {/* ========================================================= */}
-                        {/* 2. TOP-RIGHT PANEL: SHOWN SECTION A-A ELEVATION GEOMETRY */}
-                        {/* ========================================================= */}
-                        <g transform="translate(410, 10)">
-                          {/* Title block */}
-                          <text x="30" y="25" fill={fontC} fontSize="8.5" fontWeight="black" className="uppercase font-mono">2. STAIRCASE ELEVATION SECTION A-A</text>
-                          <text x="30" y="35" fill={subC} fontSize="6.5">CONCRETE PROFILE | RISER: {stairRiser}mm | TREAD: {stairTread}mm</text>
-
-                          {/* Concrete Profile Outline */}
-                          {/* We start ground level top on left x=40, y=240, sloped flight up, half-landing slab on right x=280 to 360, landing beam */}
-                          {(() => {
-                            const stepped = getSteppedPath(100, 240, 180, 140, stepsCount, true);
-                            return (
-                              <>
-                                <path 
-                                  d={`M 40 240 H 100 ${stepped.path} H 340 V 210 H 315 L 315 130 H 260 L 90 220 H 40 Z`} 
-                                  fill={isCad ? "rgba(34, 197, 94, 0.05)" : "#f1f5f9"} 
-                                  stroke={concS} 
-                                  strokeWidth="1.6" 
-                                />
-                                
-                                {/* Landing support Column representation */}
-                                <rect x="315" y="130" width="25" height="110" fill="none" stroke={concS} strokeWidth="1" strokeDasharray="3,3" />
-                                <text x="328" y="185" fill={subC} stroke="none" fontSize="6.5" textAnchor="middle" transform="rotate(90,328,185)">RC LANDING COLUMN</text>
-
-                                {/* Red Dimensioning lines - steps tally */}
-                                <line x1="100" y1="252" x2="280" y2="252" stroke={dimS} strokeWidth="0.8" />
-                                <line x1="100" y1="249" x2="100" y2="255" stroke={dimS} strokeWidth="0.8" />
-                                <line x1="280" y1="249" x2="280" y2="255" stroke={dimS} strokeWidth="0.8" />
-                                <text x="190" y="262" fill={dimS} fontSize="7" textAnchor="middle" fontWeight="bold">
-                                  {stepsCount} TREADS @ {stairTread} = {stepsCount * stairTread} mm
-                                </text>
-
-                                {/* Height dynamic indicator */}
-                                <line x1="352" y1="100" x2="352" y2="240" stroke={dimS} strokeWidth="0.8" />
-                                <line x1="349" y1="100" x2="355" y2="100" stroke={dimS} strokeWidth="0.8" />
-                                <line x1="349" y1="240" x2="355" y2="240" stroke={dimS} strokeWidth="0.8" />
-                                <text x="360" y="175" fill={dimS} fontSize="7.5" fontWeight="bold" textAnchor="start">
-                                  H = {(sol.risersCount * stairRiser).toFixed(0)} mm
-                                </text>
-
-                                {/* Waist text */}
-                                <line x1="130" y1="190" x2="145" y2="175" stroke={dimS} strokeWidth="0.7" />
-                                <circle cx="130" cy="190" r="1.5" fill={dimS} />
-                                <text x="150" y="172" fill={dimS} fontSize="6.5" fontWeight="bold">stairWaist = {stairWaist} mm</text>
-                              </>
-                            );
-                          })()}
-                        </g>
-
-                        {/* ========================================================= */}
-                        {/* 3. BOTTOM-LEFT PANEL: LANDING BEAM REBAR CROSS-SECTION 1-1 */}
-                        {/* ========================================================= */}
-                        <g transform="translate(10, 310)">
-                          <text x="30" y="25" fill={fontC} fontSize="8.5" fontWeight="black" className="uppercase font-mono">3. LANDING BEAM DETAIL (SEC 1-1)</text>
-                          <text x="30" y="35" fill={subC} fontSize="6.5">REBAR GAUGE DETAL | SCALE 1:15</text>
-
-                          {/* Draw dynamic beam box size */}
-                          <g transform="translate(120, 50)">
-                            {/* Concrete boundary */}
-                            <rect x="0" y="0" width="130" height="160" fill="none" stroke={concS} strokeWidth="2" />
-                            {/* Stirrup bar (Pink/Magenta loop) */}
-                            <rect x="12" y="12" width="106" height="136" fill="none" stroke={stirrupS} strokeWidth="1.2" rx="4" />
-
-                            {/* Corner Steel Dots (solid Cyan circles) */}
-                            {/* Top steels */}
-                            <circle cx="22" cy="22" r="6" fill={rebarS} />
-                            <circle cx="108" cy="22" r="6" fill={rebarS} />
-                            {/* Bottom steels */}
-                            <circle cx="22" cy="138" r="7" fill={rebarS} />
-                            <circle cx="108" cy="138" r="7" fill={rebarS} />
-
-                            {/* Annotations */}
-                            {/* Top bars pointers */}
-                            <path d="M 22 22 L -40 -10 H -100" fill="none" stroke={subC} strokeWidth="0.7" />
-                            <text x="-105" y="-13" fill={subC} fontSize="7" textAnchor="start" fontWeight="bold">TOP: 2Y12 (Anchorage)</text>
-
-                            {/* Bottom bars pointers */}
-                            <path d="M 108 138 L 150 170 H 210" fill="none" stroke={subC} strokeWidth="0.7" />
-                            <text x="150" y="182" fill={subC} fontSize="7" fontWeight="bold">BOT: 2Y16 (Tension Steel)</text>
-
-                            {/* Stirrups pointer */}
-                            <path d="M 12 80 L -40 80 H -100" fill="none" stroke={subC} strokeWidth="0.7" />
-                            <text x="-105" y="76" fill={stirrupS} fontSize="7" fontWeight="black">LINKS: Y10 @ 150 c/c</text>
-
-                            {/* Dimensions */}
-                            {/* Beam width */}
-                            <line x1="0" y1="-12" x2="130" y2="-12" stroke={dimS} strokeWidth="0.8" />
-                            <line x1="0" y1="-15" x2="0" y2="-9" stroke={dimS} strokeWidth="0.8" />
-                            <line x1="130" y1="-15" x2="130" y2="-9" stroke={dimS} strokeWidth="0.8" />
-                            <text x="65" y="-18" fill={fontC} fontSize="7.5" textAnchor="middle" fontWeight="black">{stairLandingBeamW} mm</text>
-
-                            {/* Beam depth */}
-                            <line x1="142" y1="0" x2="142" y2="160" stroke={dimS} strokeWidth="0.8" />
-                            <line x1="139" y1="0" x2="145" y2="0" stroke={dimS} strokeWidth="0.8" />
-                            <line x1="139" y1="160" x2="145" y2="160" stroke={dimS} strokeWidth="0.8" />
-                            <text x="148" y="85" fill={fontC} fontSize="7.5" textAnchor="start" fontWeight="black">{stairLandingBeamH} mm</text>
+                          {/* Level indicators circles at bottom */}
+                          <g transform="translate(40, 345)">
+                            <circle cx="0" cy="0" r="6" fill="none" stroke={fontC} strokeWidth="1" />
+                            <text x="0" y="2.5" fill={fontC} fontSize="7.5" fontWeight="heavy" textAnchor="middle">S</text>
+                          </g>
+                          <g transform="translate(130, 345)">
+                            <circle cx="0" cy="0" r="6" fill="none" stroke={fontC} strokeWidth="1" />
+                            <text x="0" y="2.5" fill={fontC} fontSize="7.5" fontWeight="heavy" textAnchor="middle">U</text>
                           </g>
                         </g>
 
-                        {/* ========================================================= */}
-                        {/* 4. BOTTOM-RIGHT PANEL: DETAILED STRUCTURAL REBAR DETALING */}
-                        {/* ========================================================= */}
-                        <g transform="translate(410, 310)">
-                          {/* Title block */}
-                          <text x="30" y="25" fill={fontC} fontSize="8.5" fontWeight="black" className="uppercase font-mono">4. STRUCTURAL Detailing Section A-A</text>
-                          <text x="30" y="35" fill={subC} fontSize="6.5">REBAR REINFORCEMENT SCHEDULE | C/C SPACING: {stairMainBarSpacing}mm</text>
+                        {/* 1C. LANDING BEAM LONGITUDINAL DETAILS (Bottom-Left) */}
+                        <g transform="translate(10, 415)">
+                          <text x="30" y="22" fill={fontC} fontSize="8.5" fontWeight="black" className="uppercase font-mono">3. LANDING BEAM REBAR DETAIL</text>
+                          <text x="30" y="32" fill={subC} fontSize="6">Elevation view along landing width</text>
 
-                          {/* Faded Concrete Outline */}
-                          {(() => {
-                            const steppedDetail = getSteppedPath(100, 240, 180, 140, stepsCount, true);
+                          {/* Beam boundary */}
+                          <rect x="30" y="45" width="140" height="42" fill={fillBack} stroke={concS} strokeWidth="1.2" />
+
+                          {/* Rebars inside elevation */}
+                          {/* Top 2Y12 */}
+                          <line x1="33" y1="52" x2="167" y2="52" stroke={rebarS} strokeWidth="1.6" />
+                          <circle cx="33" cy="52" r="1.5" fill={rebarS} />
+                          <circle cx="167" cy="52" r="1.5" fill={rebarS} />
+                          {/* Bottom 2Y12 */}
+                          <line x1="33" y1="80" x2="167" y2="80" stroke={rebarS} strokeWidth="1.6" />
+                          <circle cx="33" cy="80" r="1.5" fill={rebarS} />
+                          <circle cx="167" cy="80" r="1.5" fill={rebarS} />
+
+                          {/* Links / Stirrups (pink) loops spacing */}
+                          {Array.from({ length: 11 }).map((_, i) => {
+                            const lx = 38 + i * 12.4;
                             return (
-                              <>
+                              <line key={`lh-link-${i}`} x1={lx} y1="52" x2={lx} y2="80" stroke={stirrupS} strokeWidth="0.8" />
+                            );
+                          })}
+
+                          {/* Dimensioning beam width/height and rebar tags */}
+                          <text x="100" y="49" fill={fontC} fontSize="5.5" fontWeight="bold" textAnchor="middle">2 Y12</text>
+                          <text x="100" y="87" fill={fontC} fontSize="5.5" fontWeight="bold" textAnchor="middle">2 Y12</text>
+                          
+                          <g transform="translate(110, 68)">
+                            <line x1="0" y1="0" x2="45" y2="18" stroke={fontC} strokeWidth="0.6" />
+                            <circle cx="0" cy="0" r="1.5" fill={fontC} />
+                            <text x="48" y="21" fill={stirrupS} fontSize="6" fontWeight="bold">Y10-225 Links</text>
+                          </g>
+
+                          {/* Section tag indicator below section */}
+                          <g transform="translate(100, 105)">
+                            <line x1="-30" y1="0" x2="30" y2="0" stroke={fontC} strokeWidth="0.8" />
+                            <circle cx="0" cy="5" r="4" fill={isCad ? "#141b2b" : "#ffffff"} stroke={fontC} strokeWidth="1" />
+                            <text x="0" y="7.5" fill={fontC} fontSize="6" fontWeight="black" textAnchor="middle">1</text>
+                            <text x="0" y="-3" fill={fontC} fontSize="6.5" fontWeight="black" textAnchor="middle">LANDING BEAM</text>
+                          </g>
+
+                          {/* Dimensions */}
+                          {drawCADDim(30, 45, 170, 45, -12, "2025")}
+                        </g>
+
+                        {/* 1D. SECTION 1-1 BEAM CROSS-SECTION */}
+                        <g transform="translate(200, 415)">
+                          <text x="25" y="22" fill={fontC} fontSize="8.5" fontWeight="black" className="uppercase font-mono">4. BEAM SECTION 1-1</text>
+                          <text x="25" y="32" fill={subC} fontSize="6">225 x 300 mm Landing Beam Cross-section</text>
+
+                          {/* Cross section box */}
+                          <g transform="translate(50, 45)">
+                            <rect x="0" y="0" width="70" height="90" fill={fillBack} stroke={concS} strokeWidth="1.8" />
+                            {/* Stirrup loop */}
+                            <rect x="8" y="8" width="54" height="74" fill="none" stroke={stirrupS} strokeWidth="1.2" rx="2" />
+
+                            {/* Corner steel circles */}
+                            <circle cx="14" cy="14" r="4" fill={rebarS} />
+                            <circle cx="56" cy="14" r="4" fill={rebarS} />
+                            <circle cx="14" cy="76" r="4.5" fill={rebarS} />
+                            <circle cx="56" cy="76" r="4.5" fill={rebarS} />
+
+                            {/* Labels pointers */}
+                            <path d="M 14 14 L -20 -15 H -40" fill="none" stroke={fontC} strokeWidth="0.6" />
+                            <text x="-43" y="-13" fill={fontC} fontSize="6" fontWeight="bold" textAnchor="end">2 Y12 (Top)</text>
+
+                            <path d="M 56 76 L 90 100 H 115" fill="none" stroke={fontC} strokeWidth="0.6" />
+                            <text x="118" y="103" fill={fontC} fontSize="6" fontWeight="bold">2 Y12 (Bot)</text>
+
+                            {/* Links leader */}
+                            <path d="M 8 45 L -20 45 H -40" fill="none" stroke={fontC} strokeWidth="0.6" />
+                            <text x="-43" y="43" fill={stirrupS} fontSize="6" fontWeight="extrabold" textAnchor="end">Y10 stirrup Links</text>
+
+                            {/* Dimensions */}
+                            {drawCADDim(0, 0, 70, 0, -10, `${stairLandingBeamW} mm`)}
+                            {drawCADDim(70, 0, 70, 90, 10, `${stairLandingBeamH} mm`, true)}
+
+                            {/* Section indicator title circle */}
+                            <g transform="translate(35, 115)">
+                              <circle cx="0" cy="0" r="8" fill={isCad ? "#141b2b" : "#ffffff"} stroke={fontC} strokeWidth="1" />
+                              <text x="0" y="3" fill={fontC} fontSize="7.5" fontWeight="black" textAnchor="middle">1-1</text>
+                              <text x="0" y="-11" fill={fontC} fontSize="6.5" fontWeight="bold" textAnchor="middle">SECTION</text>
+                            </g>
+                          </g>
+                        </g>
+
+
+                        {/* ========================================================= */}
+                        {/* COLUMN 2: SECTION A-A ELEVATIONS (PLAIN + REINFORCED)      */}
+                        {/* ========================================================= */}
+
+                        {/* 2A. SECTION A-A (UNREINFORCED PROFILE CODES) */}
+                        <g transform="translate(400, 15)">
+                          <text x="30" y="22" fill={fontC} fontSize="8.5" fontWeight="black" className="uppercase font-mono">5. SECTION A-A (PLAIN CONCRETE)</text>
+                          <text x="30" y="32" fill={subC} fontSize="6">Riser: {stairRiser} mm | Tread: {stairTread} mm | Ground to Landing</text>
+
+                          {/* Grid Lines with Bubbles matching the blueprint */}
+                          <g opacity="0.4">
+                            <line x1="50" y1="46" x2="50" y2="290" stroke={fontC} strokeWidth="0.6" strokeDasharray="4,4" />
+                            <circle cx="50" cy="40" r="6" fill={fillBack} stroke={fontC} strokeWidth="0.8" />
+                            <text x="50" y="42.5" fill={fontC} fontSize="7" fontWeight="bold" textAnchor="middle">3</text>
+
+                            <line x1="325" y1="46" x2="325" y2="290" stroke={fontC} strokeWidth="0.6" strokeDasharray="4,4" />
+                            <circle cx="325" cy="40" r="6" fill={fillBack} stroke={fontC} strokeWidth="0.8" />
+                            <text x="325" y="42.5" fill={fontC} fontSize="7" fontWeight="bold" textAnchor="middle">1</text>
+                          </g>
+
+                          {/* Concrete Profile drawing */}
+                          {(() => {
+                            const stairY = 260;
+                            // Calculate steps path manually for perfect outline rendering
+                            let steppedPath = "";
+                            let cx = 50;
+                            let cy = stairY;
+                            for (let i = 0; i < 10; i++) {
+                              cx += 18;
+                              steppedPath += ` H ${cx}`;
+                              cy -= 14;
+                              steppedPath += ` V ${cy}`;
+                            }
+                            const outlinePath = `M 15 260 H 50 ${steppedPath} H 325 V 135 H 230 L 50 275 H 15 Z`;
+
+                            return (
+                              <g>
+                                {/* Steps concrete boundaries */}
                                 <path 
-                                  d={`M 40 240 H 100 ${steppedDetail.path} H 340 V 210 H 315 L 315 130 H 260 L 90 220 H 40 Z`} 
-                                  fill="none" 
+                                  d={outlinePath} 
+                                  fill={isCad ? "rgba(34, 197, 94, 0.04)" : "#f1f5f9"} 
                                   stroke={concS} 
-                                  strokeWidth="1.2" 
-                                  strokeDasharray="2,3" 
-                                  opacity="0.5"
+                                  strokeWidth="1.5" 
                                 />
 
-                                {/* DYNAMIC MAIN BOTTOM REBARS (Cyan Bright solid line with loops) */}
-                                {/* Anchored at ground joint (bottom-left) and threaded along steps slope up to landing beam */}
-                                <path 
-                                  d="M 40 236 H 105 L 285 96 H 335 V 125" 
-                                  fill="none" 
-                                  stroke={rebarS} 
-                                  strokeWidth="2.5" 
-                                />
-                                {/* Bottom hook anchors */}
-                                <path d="M 40 236 V 210" fill="none" stroke={rebarS} strokeWidth="2.5" />
-
-                                {/* DYNAMIC MAIN TOP REBARS (Pink/Cyan dotted or solid lines indicating top mesh) */}
-                                <path 
-                                  d="M 45 224 H 92 L 272 84 H 335" 
-                                  fill="none" 
-                                  stroke={rebarS} 
-                                  strokeWidth="1.6" 
-                                  strokeDasharray="3,1" 
-                                />
-
-                                {/* Distribution links / transversal dots in landing slabs */}
-                                {Array.from({ length: 12 }).map((_, i) => {
-                                  const dotX = 110 + i * 15;
-                                  const dotY = 230 - i * 11.5;
-                                  return (
-                                    <circle key={`t-dot-${i}`} cx={dotX} cy={dotY} r="2" fill={stirrupS} stroke="none" />
-                                  );
-                                })}
-
-                                {/* Labels & Leaders to dynamic rebar attributes */}
-                                <g transform="translate(140, 120)">
-                                  <line x1="0" y1="0" x2="-40" y2="-40" stroke={fontC} strokeWidth="0.8" />
-                                  <polygon points="0,0 -4,-1 -1,-4" fill={fontC} />
-                                  <rect x="-145" y="-55" width="105" height="18" fill={isCad ? "#141415" : "#f8fafc"} stroke={rebarS} strokeWidth="1" rx="2" />
-                                  <text x="-92" y="-43" fill={rebarS} fontSize="7" fontWeight="black" textAnchor="middle">
-                                    Y{stairMainBarSize} @ {stairMainBarSpacing} c/c (B1)
-                                  </text>
+                                {/* Masonry wall cross-hatching at right/landing end under beam */}
+                                <g opacity="0.6" transform="translate(325, 135)">
+                                  <rect x="0" y="0" width="15" height="145" fill="none" stroke={concS} strokeWidth="0.8" />
+                                  <line x1="0" y1="10" x2="15" y2="25" stroke={subC} strokeWidth="0.5" />
+                                  <line x1="0" y1="30" x2="15" y2="45" stroke={subC} strokeWidth="0.5" />
+                                  <line x1="0" y1="50" x2="15" y2="65" stroke={subC} strokeWidth="0.5" />
+                                  <line x1="0" y1="70" x2="15" y2="85" stroke={subC} strokeWidth="0.5" />
+                                  <line x1="0" y1="90" x2="15" y2="105" stroke={subC} strokeWidth="0.5" />
+                                  <line x1="0" y1="110" x2="15" y2="125" stroke={subC} strokeWidth="0.5" />
+                                  <line x1="0" y1="130" x2="15" y2="145" stroke={subC} strokeWidth="0.5" />
+                                  <text x="7" y="70" fill={subC} fontSize="4" textAnchor="middle" transform="rotate(90, 7, 70)">MASONRY SUPPORT</text>
                                 </g>
 
-                                <g transform="translate(240, 100)">
-                                  <line x1="0" y1="0" x2="30" y2="-20" stroke={fontC} strokeWidth="0.8" />
-                                  <polygon points="0,0 1,-4 4,-1" fill={fontC} />
-                                  <rect x="30" y="-30" width="105" height="18" fill={isCad ? "#141415" : "#f8fafc"} stroke={rebarS} strokeWidth="0.8" rx="2" />
-                                  <text x="82" y="-18" fill={subC} fontSize="6.5" fontWeight="bold" textAnchor="middle">
-                                    Y10 @ 200 c/c (T1 Dist)
-                                  </text>
+                                {/* Foundation hatching representation on bottom left */}
+                                <g opacity="0.5">
+                                  <line x1="15" y1="275" x2="30" y2="288" stroke={subC} strokeWidth="0.8" />
+                                  <line x1="23" y1="275" x2="38" y2="288" stroke={subC} strokeWidth="0.8" />
+                                  <line x1="31" y1="275" x2="46" y2="288" stroke={subC} strokeWidth="0.8" />
+                                  <text x="25" y="286" fill={subC} fontSize="4.5">GL 0.0</text>
                                 </g>
 
-                                {/* Structural engineering pass/fail visual sticker */}
-                                <g transform="translate(50, 60)">
-                                  <rect x="0" y="0" width="140" height="40" fill={sol.passesStrength && sol.passesDeflection ? "rgba(16, 185, 129, 0.12)" : "rgba(239, 68, 68, 0.12)"} stroke={sol.passesStrength && sol.passesDeflection ? "#10b981" : "#ef4444"} strokeWidth="1" rx="4" />
-                                  <text x="10" y="15" fill={sol.passesStrength && sol.passesDeflection ? "#10b981" : "#ef4444"} fontSize="7.5" fontWeight="black">STATUS: {sol.passesStrength && sol.passesDeflection ? "BS 8110 CERTIFIED" : "REDESIGN NEEDED"}</text>
-                                  <text x="10" y="25" fill={subC} fontSize="6">Moment Cap: {sol.maxMoment.toFixed(2)} kNm/m</text>
-                                  <text x="10" y="33" fill={subC} fontSize="6">Slab Deflection: OK PASS ({(sol.actualRatio).toFixed(1)}/{(sol.allowableRatio).toFixed(0)})</text>
+                                {/* Dimension Lines exactly styled like the blueprint image */}
+                                {drawCADDim(50, stairY, 230, stairY, 20, "10 TREADS @ 300mm = 3000")}
+                                {drawCADDim(230, stairY, 325, stairY, 20, "1265 LANDING")}
+                                {drawCADDim(50, stairY, 325, stairY, 35, "3850")}
+                                {drawCADDim(325, 120, 325, stairY, 23, "11 RISERS @ 150 = 1650", true)}
+
+                                {/* Big section label circle */}
+                                <g transform="translate(180, 335)">
+                                  <circle cx="0" cy="0" r="7" fill={isCad ? "#141b2b" : "#ffffff"} stroke={fontC} strokeWidth="1" />
+                                  <text x="0" y="2" fill={fontC} fontSize="6" fontWeight="black" textAnchor="middle">5</text>
+                                  <text x="0" y="-12" fill={fontC} fontSize="7" fontWeight="bold" textAnchor="middle">SECTION A-A</text>
                                 </g>
-                              </>
+                              </g>
                             );
                           })()}
                         </g>
+
+                        {/* 2B. SECTION A-A (REINFORCED STRUCTURAL DETAILS) */}
+                        <g transform="translate(400, 365)">
+                          <text x="30" y="22" fill={fontC} fontSize="8.5" fontWeight="black" className="uppercase font-mono">6. SECTION A-A (REINFORCED)</text>
+                          <text x="30" y="32" fill={subC} fontSize="6">Dynamic Main Steel Y{stairMainBarSize} @ {stairMainBarSpacing} c/c spacing</text>
+
+                          {/* Grid Lines with Bubbles */}
+                          <g opacity="0.3">
+                            <line x1="50" y1="46" x2="50" y2="290" stroke={fontC} strokeWidth="0.6" strokeDasharray="4,4" />
+                            <circle cx="50" cy="40" r="6" fill={fillBack} stroke={fontC} strokeWidth="0.8" />
+                            <text x="50" y="42.5" fill={fontC} fontSize="7" fontWeight="bold" textAnchor="middle">3</text>
+
+                            <line x1="325" y1="46" x2="325" y2="290" stroke={fontC} strokeWidth="0.6" strokeDasharray="4,4" />
+                            <circle cx="325" cy="40" r="6" fill={fillBack} stroke={fontC} strokeWidth="0.8" />
+                            <text x="325" y="42.5" fill={fontC} fontSize="7" fontWeight="bold" textAnchor="middle">1</text>
+                          </g>
+
+                          {/* Concrete background profile outline (faded) */}
+                          {(() => {
+                            const stairY = 250;
+                            let steppedPath = "";
+                            let cx = 50;
+                            let cy = stairY;
+                            for (let i = 0; i < 10; i++) {
+                              cx += 18;
+                              steppedPath += ` H ${cx}`;
+                              cy -= 14;
+                              steppedPath += ` V ${cy}`;
+                            }
+                            const outlinePath = `M 15 250 H 50 ${steppedPath} H 325 V 125 H 230 L 50 265 H 15 Z`;
+
+                            return (
+                              <g>
+                                <path 
+                                  d={outlinePath} 
+                                  fill="none" 
+                                  stroke={concS} 
+                                  strokeWidth="1.2" 
+                                  opacity="0.25" 
+                                  strokeDasharray="1,1"
+                                />
+
+                                {/* Masonry line on right */}
+                                <line x1="325" y1="125" x2="325" y2="280" stroke={concS} strokeWidth="0.8" opacity="0.25" strokeDasharray="2,2" />
+
+                                {/* REBAR LINE CODES (heavy cyan curves correctly crossed and connected) */}
+                                {/* Y1201 (Bottom main tension bar from floor slab up the waist, anchored as bottom steel) */}
+                                <path d={`M 18 244 V 261 H 75`} fill="none" stroke={rebarS} strokeWidth="2.2" />
+                                <path d={`M 48 261 L 228 121 H 321 V 113`} fill="none" stroke={rebarS} strokeWidth="2.2" />
+
+                                {/* Y1202 (Top reinforcement running flat along ground and inclined along staircase top slope) */}
+                                <path d={`M 18 253 H 50 L 230 113 H 321 V 122`} fill="none" stroke={rebarS} strokeWidth="1.5" strokeDasharray="3,1" opacity="0.9" />
+
+                                {/* Y1203 (Landing top anchor bars bending from waist into upper landing) */}
+                                <path d={`M 170 160 L 230 113 H 321 V 122`} fill="none" stroke={rebarS} strokeWidth="2.0" />
+
+                                {/* Y1204 (Landing bottom loop / bracket layer) */}
+                                <path d={`M 280 121 H 321`} fill="none" stroke={rebarS} strokeWidth="1.8" />
+
+                                {/* Distribution Dots along stair slope and Landing exactly like blueprint */}
+                                {/* Bottom row dots */}
+                                {Array.from({ length: 4 }).map((_, i) => {
+                                  return (
+                                    <circle key={`da-dot-bot-${i}`} cx={18 + i * 14} cy="261" r="1.8" fill={stirrupS} stroke="none" />
+                                  );
+                                })}
+                                {Array.from({ length: 11 }).map((_, i) => {
+                                  const dotX = 50 + i * 18;
+                                  const dotY = 261 - i * 14;
+                                  return (
+                                    <circle key={`da-dot-${i}`} cx={dotX} cy={dotY} r="1.8" fill={stirrupS} stroke="none" />
+                                  );
+                                })}
+                                {Array.from({ length: 6 }).map((_, i) => {
+                                  const dotX = 245 + i * 15;
+                                  const dotY = 121;
+                                  return (
+                                    <circle key={`db-dot-${i}`} cx={dotX} cy={dotY} r="1.8" fill={stirrupS} stroke="none" />
+                                  );
+                                })}
+
+                                {/* Top row dots */}
+                                {Array.from({ length: 11 }).map((_, i) => {
+                                  const dotX = 50 + i * 18;
+                                  const dotY = 253 - i * 14;
+                                  return (
+                                    <circle key={`da-dot-top-${i}`} cx={dotX} cy={dotY} r="1.8" fill={stirrupS} stroke="none" opacity="0.85" />
+                                  );
+                                })}
+                                {Array.from({ length: 6 }).map((_, i) => {
+                                  const dotX = 245 + i * 15;
+                                  const dotY = 113;
+                                  return (
+                                    <circle key={`db-dot-top-${i}`} cx={dotX} cy={dotY} r="1.8" fill={stirrupS} stroke="none" opacity="0.85" />
+                                  );
+                                })}
+
+                                {/* Specific Bar labels matching image detailing style */}
+                                <g transform="translate(90, 165)">
+                                  <line x1="0" y1="0" x2="-35" y2="-20" stroke={fontC} strokeWidth="0.6" />
+                                  <polygon points="0,0 -4,0 -2,-4" fill={fontC} />
+                                  <text x="-39" y="-17" fill={rebarS} fontSize="6.2" fontWeight="black" textAnchor="end">Y1201 (MAIN BOTTOM)</text>
+                                </g>
+
+                                <g transform="translate(160, 105)">
+                                  <line x1="0" y1="0" x2="30" y2="-15" stroke={fontC} strokeWidth="0.6" />
+                                  <polygon points="0,0 2,-3 4,0" fill={fontC} />
+                                  <text x="34" y="-12" fill={rebarS} fontSize="6.2" fontWeight="black">Y1202 (TOP SLOPED)</text>
+                                </g>
+
+                                <g transform="translate(250, 100)">
+                                  <line x1="0" y1="0" x2="30" y2="-18" stroke={fontC} strokeWidth="0.6" />
+                                  <polygon points="0,0 3,-1 1,-4" fill={fontC} />
+                                  <text x="33" y="-15" fill={fontC} fontSize="6.2" fontWeight="bold">Y1203 (TOP ANCHOR)</text>
+                                </g>
+
+                                <g transform="translate(285, 140)">
+                                  <line x1="0" y1="0" x2="-20" y2="20" stroke={fontC} strokeWidth="0.6" />
+                                  <polygon points="0,0 -3,2 1,3" fill={fontC} />
+                                  <text x="-24" y="27" fill={fontC} fontSize="6.2" fontWeight="bold" textAnchor="end">Y1204 (LANDING FLANGE)</text>
+                                </g>
+
+                                {/* Dimensions of main structural labels */}
+                                {drawCADDim(15, stairY, 15, stairY - 125, -10, "WAIST h = 150 mm", true)}
+
+                                {/* Big section label circle */}
+                                <g transform="translate(180, 310)">
+                                  <circle cx="0" cy="0" r="7" fill={isCad ? "#141b2b" : "#ffffff"} stroke={fontC} strokeWidth="1" />
+                                  <text x="0" y="2" fill={fontC} fontSize="6" fontWeight="black" textAnchor="middle">6</text>
+                                  <text x="0" y="-12" fill={fontC} fontSize="7" fontWeight="bold" textAnchor="middle">SECTION A-A (REINFORCED)</text>
+                                </g>
+                              </g>
+                            );
+                          })()}
+                        </g>
+
+
+                        {/* ========================================================= */}
+                        {/* COLUMN 3: SECTION B-B ELEVATIONS (PLAIN + REINFORCED)      */}
+                        {/* ========================================================= */}
+
+                        {/* 3A. SECTION B-B (UNREINFORCED PROFILE CODES) */}
+                        <g transform="translate(770, 15)">
+                          <text x="30" y="22" fill={fontC} fontSize="8.5" fontWeight="black" className="uppercase font-mono">7. SECTION B-B (PLAIN CONCRETE)</text>
+                          <text x="30" y="32" fill={subC} fontSize="6">Riser: {stairRiser} mm | Tread: {stairTread} mm | Intermediate level rising</text>
+
+                          {/* Grid Lines with Bubbles exactly matching Section B-B on blueprint */}
+                          <g opacity="0.4">
+                            <line x1="110" y1="46" x2="110" y2="290" stroke={fontC} strokeWidth="0.6" strokeDasharray="4,4" />
+                            <circle cx="110" cy="40" r="6" fill={fillBack} stroke={fontC} strokeWidth="0.8" />
+                            <text x="110" y="42.5" fill={fontC} fontSize="7" fontWeight="bold" textAnchor="middle">1</text>
+
+                            <line x1="272" y1="46" x2="272" y2="290" stroke={fontC} strokeWidth="0.6" strokeDasharray="4,4" />
+                            <circle cx="272" cy="40" r="6" fill={fillBack} stroke={fontC} strokeWidth="0.8" />
+                            <text x="272" y="42.5" fill={fontC} fontSize="7" fontWeight="bold" textAnchor="middle">3</text>
+                          </g>
+
+                          {/* Concrete Profile rendering - rises left-to-right matching the image */}
+                          {(() => {
+                            const stairY = 260;
+                            let steppedPath = "";
+                            let bx = 110;
+                            let by = stairY;
+                            for (let i = 0; i < 9; i++) {
+                              bx += 18;
+                              steppedPath += ` H ${bx}`;
+                              by -= 14;
+                              steppedPath += ` V ${by}`;
+                            }
+                            const outlinePath = `M 15 260 H 110 ${steppedPath} H 330 V 149 H 272 L 110 275 H 15 Z`;
+
+                            return (
+                              <g>
+                                <path 
+                                  d={outlinePath} 
+                                  fill={isCad ? "rgba(34, 197, 94, 0.04)" : "#f1f5f9"} 
+                                  stroke={concS} 
+                                  strokeWidth="1.5" 
+                                />
+
+                                {/* Hatching on wall on the left side under intermediate landing support */}
+                                <g opacity="0.65" transform="translate(15, 260)">
+                                  <rect x="0" y="0" width="15" height="30" fill="none" stroke={concS} strokeWidth="0.8" />
+                                  <line x1="0" y1="5" x2="15" y2="20" stroke={subC} strokeWidth="0.5" />
+                                  <line x1="0" y1="15" x2="15" y2="30" stroke={subC} strokeWidth="0.5" />
+                                  <text x="7" y="15" fill={subC} fontSize="3.5" textAnchor="middle" transform="rotate(90, 7, 15)">SUPPORT</text>
+                                </g>
+
+                                {/* Dimensions exactly as attached in the section view B-B */}
+                                {drawCADDim(15, stairY, 110, stairY, 20, "1265")}
+                                {drawCADDim(110, stairY, 272, stairY, 20, "9 TREADS @ 300 = 2700")}
+                                {drawCADDim(272, stairY, 330, stairY, 20, "1035")}
+                                {drawCADDim(110, stairY, 330, stairY, 35, "3850")}
+                                {drawCADDim(330, 134, 330, stairY, 20, "10 RISERS @ 150 = 1500", true)}
+
+                                {/* Big section label circle */}
+                                <g transform="translate(170, 335)">
+                                  <circle cx="0" cy="0" r="7" fill={isCad ? "#141b2b" : "#ffffff"} stroke={fontC} strokeWidth="1" />
+                                  <text x="0" y="2" fill={fontC} fontSize="6" fontWeight="black" textAnchor="middle">7</text>
+                                  <text x="0" y="-12" fill={fontC} fontSize="7" fontWeight="bold" textAnchor="middle">SECTION B-B</text>
+                                </g>
+                              </g>
+                            );
+                          })()}
+                        </g>
+
+                        {/* 3B. SECTION B-B (REINFORCED STRUCTURAL DETAILS) */}
+                        <g transform="translate(770, 365)">
+                          <text x="30" y="22" fill={fontC} fontSize="8.5" fontWeight="black" className="uppercase font-mono">8. SECTION B-B (REINFORCED)</text>
+                          <text x="30" y="32" fill={subC} fontSize="6">BS 8110 code structural layout on Flight B</text>
+
+                          {/* Grid Lines with Bubbles */}
+                          <g opacity="0.3">
+                            <line x1="110" y1="46" x2="110" y2="290" stroke={fontC} strokeWidth="0.6" strokeDasharray="4,4" />
+                            <circle cx="110" cy="40" r="6" fill={fillBack} stroke={fontC} strokeWidth="0.8" />
+                            <text x="110" y="42.5" fill={fontC} fontSize="7" fontWeight="bold" textAnchor="middle">1</text>
+
+                            <line x1="272" y1="46" x2="272" y2="290" stroke={fontC} strokeWidth="0.6" strokeDasharray="4,4" />
+                            <circle cx="272" cy="40" r="6" fill={fillBack} stroke={fontC} strokeWidth="0.8" />
+                            <text x="272" y="42.5" fill={fontC} fontSize="7" fontWeight="bold" textAnchor="middle">3</text>
+                          </g>
+
+                          {/* Concrete boundaries */}
+                          {(() => {
+                            const stairY = 250;
+                            let steppedPath = "";
+                            let bx = 110;
+                            let by = stairY;
+                            for (let i = 0; i < 9; i++) {
+                              bx += 18;
+                              steppedPath += ` H ${bx}`;
+                              by -= 14;
+                              steppedPath += ` V ${by}`;
+                            }
+                            const outlinePath = `M 15 250 H 110 ${steppedPath} H 330 V 139 H 272 L 110 265 H 15 Z`;
+
+                            return (
+                              <g>
+                                <path 
+                                  d={outlinePath} 
+                                  fill="none" 
+                                  stroke={concS} 
+                                  strokeWidth="1.2" 
+                                  opacity="0.25" 
+                                  strokeDasharray="1,1"
+                                />
+
+                                {/* Rebar cyan outline lines correctly connected and crossed */}
+                                {/* Y1205 (main bottom rebar going up-right) */}
+                                <path d={`M 18 244 V 261 H 135`} fill="none" stroke={rebarS} strokeWidth="2.2" />
+                                <path d={`M 108 261 L 270 135 H 326 V 127`} fill="none" stroke={rebarS} strokeWidth="2.2" />
+
+                                {/* Y1206 (Top distribution/compression rail parallel to steps slope) */}
+                                <path d={`M 18 253 H 110 L 272 127 H 326 V 136`} fill="none" stroke={rebarS} strokeWidth="1.5" strokeDasharray="3,1" opacity="0.9" />
+
+                                {/* Y1207 (top slope mesh tension hook / landing link top anchor) */}
+                                <path d={`M 210 174 L 272 127 H 326 V 136`} fill="none" stroke={rebarS} strokeWidth="2.0" />
+
+                                {/* Y1208 (landing side support U-bars) */}
+                                <path d={`M 285 135 H 326`} fill="none" stroke={rebarS} strokeWidth="1.8" />
+
+                                {/* Distribution dots layer exactly styled like the blue-magenta blueprint */}
+                                {/* Bottom row dots */}
+                                {Array.from({ length: 6 }).map((_, i) => {
+                                  return (
+                                    <circle key={`da-dot-bot-b-${i}`} cx={18 + i * 14} cy="261" r="1.8" fill={stirrupS} stroke="none" />
+                                  );
+                                })}
+                                {Array.from({ length: 10 }).map((_, i) => {
+                                  const dotX = 110 + i * 18;
+                                  const dotY = 261 - i * 14;
+                                  return (
+                                    <circle key={`da-dot-b-${i}`} cx={dotX} cy={dotY} r="1.8" fill={stirrupS} stroke="none" />
+                                  );
+                                })}
+                                {Array.from({ length: 4 }).map((_, i) => {
+                                  const dotX = 285 + i * 12;
+                                  const dotY = 135;
+                                  return (
+                                    <circle key={`db-dot-b-${i}`} cx={dotX} cy={dotY} r="1.8" fill={stirrupS} stroke="none" />
+                                  );
+                                })}
+
+                                {/* Top row dots */}
+                                {Array.from({ length: 10 }).map((_, i) => {
+                                  const dotX = 110 + i * 18;
+                                  const dotY = 253 - i * 14;
+                                  return (
+                                    <circle key={`da-dot-top-b-${i}`} cx={dotX} cy={dotY} r="1.8" fill={stirrupS} stroke="none" opacity="0.85" />
+                                  );
+                                })}
+                                {Array.from({ length: 4 }).map((_, i) => {
+                                  const dotX = 285 + i * 12;
+                                  const dotY = 127;
+                                  return (
+                                    <circle key={`db-dot-top-b-${i}`} cx={dotX} cy={dotY} r="1.8" fill={stirrupS} stroke="none" opacity="0.85" />
+                                  );
+                                })}
+
+                                {/* Specific Bar labels matching image detailing style */}
+                                <g transform="translate(140, 165)">
+                                  <line x1="0" y1="0" x2="-35" y2="-20" stroke={fontC} strokeWidth="0.6" />
+                                  <polygon points="0,0 -4,0 -2,-4" fill={fontC} />
+                                  <text x="-39" y="-17" fill={rebarS} fontSize="6.2" fontWeight="black" textAnchor="end">Y1205 (MAIN BOTTOM)</text>
+                                </g>
+
+                                <g transform="translate(195, 110)">
+                                  <line x1="0" y1="0" x2="30" y2="-15" stroke={fontC} strokeWidth="0.6" />
+                                  <polygon points="0,0 2,-3 4,0" fill={fontC} />
+                                  <text x="34" y="-12" fill={rebarS} fontSize="6.2" fontWeight="black">Y1206 (TOP SLOPED)</text>
+                                </g>
+
+                                <g transform="translate(75, 115)">
+                                  <line x1="0" y1="0" x2="-30" y2="-15" stroke={fontC} strokeWidth="0.6" />
+                                  <polygon points="0,0 -2,-3 -4,0" fill={fontC} />
+                                  <text x="-34" y="-12" fill={fontC} fontSize="6.2" fontWeight="bold" textAnchor="end">Y1208 (FLANGE ANCHOR)</text>
+                                </g>
+
+                                <g transform="translate(245, 140)">
+                                  <line x1="0" y1="0" x2="20" y2="20" stroke={fontC} strokeWidth="0.6" />
+                                  <polygon points="0,0 1,3 -3,2" fill={fontC} />
+                                  <text x="23" y="23" fill={fontC} fontSize="6.2" fontWeight="bold">Y1207 (LINK TOP)</text>
+                                </g>
+
+                                {/* Big section label circle */}
+                                <g transform="translate(170, 310)">
+                                  <circle cx="0" cy="0" r="7" fill={isCad ? "#141b2b" : "#ffffff"} stroke={fontC} strokeWidth="1" />
+                                  <text x="0" y="2" fill={fontC} fontSize="6" fontWeight="black" textAnchor="middle">8</text>
+                                  <text x="0" y="-12" fill={fontC} fontSize="7" fontWeight="bold" textAnchor="middle">SECTION B-B (REINFORCED)</text>
+                                </g>
+                              </g>
+                            );
+                          })()}
+                        </g>
+
                       </>
                     );
                   })()}
@@ -2615,7 +3078,7 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
               {/* Dynamic Bottom CAD status lines (Satisfies Architectural Honesty instructions: No tech larp stats indicators, keeping clean and relevant) */}
               <div className="mt-1 flex justify-between text-[7px] text-zinc-500 font-mono select-none px-1">
                 <span>SYSTEM: REINFORCED CONCRETE STAIRWELL G.A. & SECTIONS CONTROLS</span>
-                <span>BS 8110 : PART 1 : 1997 DETIALING MANUAL</span>
+                <span>BS 8110 : PART 1 : 1997 DETAILING MANUAL</span>
               </div>
             </div>
           )}
@@ -3162,6 +3625,19 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
                   <div className="bg-zinc-950/80 p-2.5 rounded-xl border border-zinc-850 space-y-2">
                     <span className="text-[9px] font-black text-amber-500 uppercase block tracking-wider select-none border-b border-zinc-850 pb-1">A. SYSTEM GEOMETRY</span>
                     
+                    <div className="mb-2">
+                      <label className="text-[8px] font-bold text-cyan-400 uppercase block mb-0.5">Number of Floors (Storeys)</label>
+                      <select
+                        value={stairFloorsCount}
+                        onChange={(e) => setStairFloorsCount(parseInt(e.target.value) || 1)}
+                        className="w-full bg-zinc-900 border border-zinc-800 rounded px-2 py-1 text-[11px] text-zinc-100 focus:outline-none focus:border-cyan-500/50"
+                      >
+                        {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => (
+                          <option key={n} value={n}>{n} {n === 1 ? 'Floor (Single)' : `Floors (${n}-Storey Building)`}</option>
+                        ))}
+                      </select>
+                    </div>
+
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="text-[8px] font-bold text-zinc-550 uppercase block mb-0.5">Storey Height (m)</label>
@@ -3372,6 +3848,32 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
                               <span className="text-red-500 font-black">❌ FAIL ({(sol.actualRatio).toFixed(1)} &gt; {sol.allowableRatio.toFixed(1)})</span>
                             )}
                           </div>
+
+                          {stairFloorsCount > 1 && (
+                            <div className="pt-2 mt-2 border-t border-dashed border-cyan-500/25 text-cyan-400">
+                              <span className="font-bold block text-[9.5px] uppercase tracking-wider font-mono">🏢 MULTISTORY REACTION DESCENT ({stairFloorsCount} floors)</span>
+                              <div className="flex justify-between mt-1 text-[9px] text-zinc-400">
+                                <span>Typical Flight UDL (F):</span>
+                                <span className="font-mono text-zinc-200">{(sol.wULS * sol.effectiveSpan).toFixed(1)} kN/flight</span>
+                              </div>
+                              <div className="flex justify-between text-[9px] text-zinc-400">
+                                <span>Typical Landing Beam Load:</span>
+                                <span className="font-mono text-zinc-200">{sol.lbUDL.toFixed(1)} kN/m</span>
+                              </div>
+                              <div className="flex justify-between text-[9px] text-zinc-400">
+                                <span>Landing Column Base Load (N):</span>
+                                <span className="font-mono text-amber-400 font-extrabold">{(sol.lbUDL * stairFloorsCount * 1.1).toFixed(1)} kN</span>
+                              </div>
+                              <div className="flex justify-between text-[9px] text-zinc-400">
+                                <span>SBC foundation capacity:</span>
+                                <span className="font-mono text-zinc-200">150.0 kN/m²</span>
+                              </div>
+                              <div className="flex justify-between text-[9px] text-cyan-300 font-semibold">
+                                <span>Recommended Pad Size:</span>
+                                <span className="font-mono text-zinc-100 font-bold">{Math.max(1000, Math.ceil(Math.sqrt((sol.lbUDL * stairFloorsCount * 1.1) / 150) * 10) * 100)} x {Math.max(1000, Math.ceil(Math.sqrt((sol.lbUDL * stairFloorsCount * 1.1) / 150) * 10) * 100)} mm</span>
+                              </div>
+                            </div>
+                          )}
                         </div>
 
                         {(!sol.passesStrength || !sol.passesDeflection) && (
