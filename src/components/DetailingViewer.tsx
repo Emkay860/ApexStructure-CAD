@@ -1645,177 +1645,345 @@ export default function DetailingViewer({ project, showAlert }: DetailingViewerP
             </div>
           )}
 
-          {category === "FOUNDATION_LAYOUT" && (
-            <div className="flex-1 flex flex-col justify-start text-left">
-              <div className="text-center mb-1">
-                <h3 className={`text-xs font-black uppercase tracking-wider ${isCad ? "text-cyan-400" : "text-blue-900"}`}>
-                  FOUNDATION LAYOUT & TIE BEAM REBAR RECOGNITION PLAN
-                </h3>
-              </div>
+          {category === "FOUNDATION_LAYOUT" && (() => {
+            const gridLineColor = isCad ? "#ef4444" : "#dc2626";
+            
+            // Graphic helper to draw a tick mark dimension line
+            const drawPlanCADDim = (x1: number, y1: number, x2: number, y2: number, offset: number, text: string, isVertical = false) => {
+              const sx1 = isVertical ? x1 + offset : x1;
+              const sy1 = isVertical ? y1 : y1 + offset;
+              const sx2 = isVertical ? x2 + offset : x2;
+              const sy2 = isVertical ? y2 : y2 + offset;
+              const dimColor = isCad ? "#f43f5e" : "#b91c1c";
+              const textC = isCad ? "#ffffff" : "#0f172a";
 
-              <div className="flex-1 w-full bg-zinc-950/20 border border-zinc-800 rounded relative overflow-hidden">
-                <svg width="100%" height="100%" viewBox="0 0 800 400" className="overflow-visible font-mono">
-                  {/* Grid Lines */}
-                  {xGrids.map((gx) => (
-                    <g key={gx.id}>
-                      <line x1={scaleX(gx.coord)} y1="40" x2={scaleX(gx.coord)} y2="340" stroke={spacerLineColor} strokeWidth="0.8" strokeDasharray="3,3" />
-                      <circle cx={scaleX(gx.coord)} cy="30" r="10" fill={gridCircleFill} stroke={gridCircleStroke} strokeWidth="1" />
-                      <text x={scaleX(gx.coord)} y="33" textAnchor="middle" fontSize="8" fill={isCad ? "#38bdf8" : "#1e293b"} fontWeight="bold">{gx.label}</text>
-                    </g>
-                  ))}
-                  {yGrids.map((gy) => (
-                    <g key={gy.id}>
-                      <line x1="60" y1={scaleY(gy.coord)} x2="740" y2={scaleY(gy.coord)} stroke={spacerLineColor} strokeWidth="0.8" strokeDasharray="3,3" />
-                      <circle cx="750" cy={scaleY(gy.coord)} r="10" fill={gridCircleFill} stroke={gridCircleStroke} strokeWidth="1" />
-                      <text x="750" y={scaleY(gy.coord) + 3} textAnchor="middle" fontSize="8" fill={isCad ? "#38bdf8" : "#1e293b"} fontWeight="bold">{gy.label}</text>
-                    </g>
-                  ))}
+              return (
+                <g key={`plan-dim-${x1}-${y1}-${text}`} opacity="0.9">
+                  {/* Extension lines */}
+                  <line x1={x1} y1={y1} x2={sx1} y2={sy1} stroke={dimColor} strokeWidth="0.4" strokeDasharray="1,1" />
+                  <line x1={x2} y1={y2} x2={sx2} y2={sy2} stroke={dimColor} strokeWidth="0.4" strokeDasharray="1,1" />
+                  {/* Main Dimension Line */}
+                  <line x1={sx1} y1={sy1} x2={sx2} y2={sy2} stroke={dimColor} strokeWidth="0.6" />
+                  {/* Arrow Ticks / Slashes */}
+                  <line x1={sx1 - 2.5} y1={sy1 + 2.5} x2={sx1 + 2.5} y2={sy1 - 2.5} stroke={dimColor} strokeWidth="0.8" />
+                  <line x1={sx2 - 2.5} y1={sy2 + 2.5} x2={sx2 + 2.5} y2={sy2 - 2.5} stroke={dimColor} strokeWidth="0.8" />
+                  {/* Dimension Text */}
+                  {isVertical ? (
+                    <text x={sx1 + 4} y={(sy1 + sy2) / 2 + 2} fill={textC} fontSize="5" fontWeight="black" fontFamily="monospace" textAnchor="start">{text}</text>
+                  ) : (
+                    <text x={(sx1 + sx2) / 2} y={sy1 - 3} fill={textC} fontSize="5" fontWeight="black" fontFamily="monospace" textAnchor="middle">{text}</text>
+                  )}
+                </g>
+              );
+            };
 
-                  {/* Ground Foundation Tie-Beams Layer outlines matching PDF */}
-                  {project.beams.filter(b => getBeamLevelId(b) === fdnLevel.id).map((bm) => {
-                    const startXG = xGrids.find(g => g.id === bm.startGridXId);
-                    const startYG = yGrids.find(g => g.id === bm.startGridYId);
-                    const endXG = xGrids.find(g => g.id === bm.endGridXId);
-                    const endYG = yGrids.find(g => g.id === bm.endGridYId);
-                    if (!startXG || !startYG || !endXG || !endYG) return null;
+            const drawMeshIndicator = (cx: number, cy: number) => {
+              const sz = 13;
+              return (
+                <g key={`mesh-${cx}-${cy}`} className="pointer-events-none" opacity="0.85">
+                  {/* Outer diamond */}
+                  <polygon points={`${cx},${cy - sz} ${cx + sz},${cy} ${cx},${cy + sz} ${cx - sz},${cy}`} fill="none" stroke="#ef4444" strokeWidth="0.8" />
+                  {/* Double border */}
+                  <polygon points={`${cx},${cy - sz + 1.2} ${cx + sz - 1.2},${cy} ${cx},${cy + sz - 1.2} ${cx - sz + 1.2},${cy}`} fill="none" stroke="#ef4444" strokeWidth="0.4" strokeDasharray="1,1" />
+                  {/* Cross lines internally */}
+                  <line x1={cx - sz/1.5} y1={cy - sz/1.5} x2={cx + sz/1.5} y2={cy + sz/1.5} stroke="#ef4444" strokeWidth="0.4" />
+                  <line x1={cx - sz/1.5} y1={cy + sz/1.5} x2={cx + sz/1.5} y2={cy - sz/1.5} stroke="#ef4444" strokeWidth="0.4" />
+                  <line x1={cx} y1={cy - sz} x2={cx} y2={cy + sz} stroke="#ef4444" strokeWidth="0.4" strokeDasharray="1,1" />
+                  <line x1={cx - sz} y1={cy} x2={cx + sz} y2={cy} stroke="#ef4444" strokeWidth="0.4" strokeDasharray="1,1" />
+                  <circle cx={cx} cy={cy} r="1.5" fill="none" stroke="#ef4444" strokeWidth="0.5" />
+                  {/* Label */}
+                  <text 
+                    x={cx} 
+                    y={cy + sz + 7} 
+                    fill={isCad ? "#e2e8f0" : "#1f2937"} 
+                    fontSize="5" 
+                    fontWeight="black" 
+                    fontFamily="monospace" 
+                    textAnchor="middle" 
+                    stroke={isCad ? "#090d16" : "#ffffff"} 
+                    strokeWidth="1.2" 
+                    paintOrder="stroke"
+                  >
+                    A193 MESH
+                  </text>
+                </g>
+              );
+            };
 
-                    const sx = scaleX(startXG.coord);
-                    const sy = scaleY(startYG.coord);
-                    const ex = scaleX(endXG.coord);
-                    const ey = scaleY(endYG.coord);
+            return (
+              <div className="flex-1 flex flex-col justify-start text-left">
+                <div className="text-center mb-1">
+                  <h3 className={`text-xs font-black uppercase tracking-wider ${isCad ? "text-cyan-400" : "text-blue-900"}`}>
+                    FOUNDATION LAYOUT & TIE BEAM REBAR RECOGNITION PLAN
+                  </h3>
+                </div>
 
-                    return (
-                      <g key={`beam-layout-${bm.id}`}>
-                        <line x1={sx} y1={sy} x2={ex} y2={ey} stroke={structuralLineColor} strokeWidth="5" opacity="0.6" />
-                        <line x1={sx} y1={sy} x2={ex} y2={ey} stroke="#FFFFFF" strokeWidth="1" opacity="0.4" />
-                        
-                        {/* Text note callouts representing structural indices */}
-                        <text x={(sx + ex) / 2} y={(sy + ey) / 2 - 5} fill={isCad ? "#34d399" : "#1e293b"} fontSize="6.5" textAnchor="middle" fontWeight="bold">
-                          {bm.name}
-                        </text>
+                <div className="flex-1 w-full bg-zinc-950/20 border border-zinc-800 rounded relative overflow-hidden">
+                  <svg width="100%" height="100%" viewBox="0 0 800 400" className="overflow-visible font-mono">
+                    {/* Grid Lines in Red architectural dash-dot styling */}
+                    {xGrids.map((gx) => (
+                      <g key={gx.id}>
+                        {/* Vertical red grid line */}
+                        <line x1={scaleX(gx.coord)} y1="40" x2={scaleX(gx.coord)} y2="340" stroke={gridLineColor} strokeWidth="0.6" strokeDasharray="6,2,1,2" opacity="0.8" />
+                        {/* Top bubble */}
+                        <circle cx={scaleX(gx.coord)} cy="30" r="9" fill={gridCircleFill} stroke={gridCircleStroke} strokeWidth="1" />
+                        <text x={scaleX(gx.coord)} y="32.5" textAnchor="middle" fontSize="7.5" fill={isCad ? "#ffffff" : "#1e293b"} fontWeight="black">{gx.label}</text>
+                        {/* Bottom bubble */}
+                        <circle cx={scaleX(gx.coord)} cy="350" r="9" fill={gridCircleFill} stroke={gridCircleStroke} strokeWidth="1" />
+                        <text x={scaleX(gx.coord)} y="352.5" textAnchor="middle" fontSize="7.5" fill={isCad ? "#ffffff" : "#1e293b"} fontWeight="black">{gx.label}</text>
                       </g>
-                    );
-                  })}
-
-                  {/* Footing Pad Bases Layer - Rendered as squares with diagonal reinforcement indicator */}
-                  {project.columns.filter(c => getColLevelId(c) === fdnLevel.id).map((col) => {
-                    const gx = xGrids.find(g => g.id === col.gridXId);
-                    const gy = yGrids.find(g => g.id === col.gridYId);
-                    if (!gx || !gy) return null;
-
-                    const cx = scaleX(gx.coord);
-                    const cy = scaleY(gy.coord);
-                    
-                    // Determine Type sizing visually
-                    const baseSize = col.width >= 300 ? 32 : 24;
-                    const baseTypeLabel = col.width >= 300 ? "F-B" : "F-A";
-                    const colLabel = col.name || `Col-${gx.label}${gy.label}`;
-
-                    return (
-                      <g key={`pad-base-layout-${col.id}`}>
-                        {/* Concrete Pad Outline */}
-                        <rect x={cx - baseSize/2} y={cy - baseSize/2} width={baseSize} height={baseSize} fill="none" stroke={structuralLineColor} strokeWidth="1.4" />
-                        {/* Concrete Offset Line representing cover */}
-                        <rect x={cx - baseSize/2 + 2} y={cy - baseSize/2 + 2} width={baseSize - 4} height={baseSize - 4} fill="none" stroke={isCad ? "#0284c7" : "#2563eb"} strokeWidth="0.6" strokeDasharray="1,1" opacity="0.6" />
-                        {/* Red diagonal mesh hatching cross representing rebar */}
-                        <line x1={cx - baseSize/2 + 3} y1={cy - baseSize/2 + 3} x2={cx + baseSize/2 - 3} y2={cy + baseSize/2 - 3} stroke="#ef4444" strokeWidth="0.6" strokeDasharray="1,2" opacity="0.6" />
-                        <line x1={cx + baseSize/2 - 3} y1={cy - baseSize/2 + 3} x2={cx - baseSize/2 + 3} y2={cy + baseSize/2 - 3} stroke="#ef4444" strokeWidth="0.6" strokeDasharray="1,2" opacity="0.6" />
-                        
-                        {/* Red Column Core */}
-                        <rect x={cx - 4} y={cy - 4} width="8" height="8" fill="#ef4444" opacity="0.8" />
-                        
-                        {/* Pad type text marker */}
-                        <text x={cx + baseSize/2 + 3} y={cy + 3} fill={isCad ? "#38bdf8" : "#1e3a8a"} fontSize="5.5" fontWeight="bold">
-                          {baseTypeLabel} ({colLabel})
-                        </text>
+                    ))}
+                    {yGrids.map((gy) => (
+                      <g key={gy.id}>
+                        {/* Horizontal red grid line */}
+                        <line x1="60" y1={scaleY(gy.coord)} x2="740" y2={scaleY(gy.coord)} stroke={gridLineColor} strokeWidth="0.6" strokeDasharray="6,2,1,2" opacity="0.8" />
+                        {/* Left bubble */}
+                        <circle cx="50" cy={scaleY(gy.coord)} r="9" fill={gridCircleFill} stroke={gridCircleStroke} strokeWidth="1" />
+                        <text x="50" y={scaleY(gy.coord) + 2.5} textAnchor="middle" fontSize="7.5" fill={isCad ? "#ffffff" : "#1e293b"} fontWeight="black">{gy.label}</text>
+                        {/* Right bubble */}
+                        <circle cx="750" cy={scaleY(gy.coord)} r="9" fill={gridCircleFill} stroke={gridCircleStroke} strokeWidth="1" />
+                        <text x="750" y={scaleY(gy.coord) + 2.5} textAnchor="middle" fontSize="7.5" fill={isCad ? "#ffffff" : "#1e293b"} fontWeight="black">{gy.label}</text>
                       </g>
-                    );
-                  })}
+                    ))}
 
-                  {/* A193 Mesh notation indicators in grid spaces */}
-                  <g transform="translate(140, 110)" opacity="0.6">
-                    <line x1="0" y1="0" x2="35" y2="35" stroke="#ef4444" strokeWidth="1" />
-                    <line x1="35" y1="0" x2="0" y2="35" stroke="#ef4444" strokeWidth="1" />
-                    <rect x="0" y="0" width="35" height="35" fill="none" stroke="#ef4444" strokeWidth="0.5" strokeDasharray="1,1" />
-                    <text x="17" y="17" fill="#ef4444" fontSize="6.5" textAnchor="middle" fontWeight="bold">A193 MESH</text>
-                  </g>
-                  <g transform="translate(480, 240)" opacity="0.6">
-                    <line x1="0" y1="0" x2="35" y2="35" stroke="#ef4444" strokeWidth="1" />
-                    <line x1="35" y1="0" x2="0" y2="35" stroke="#ef4444" strokeWidth="1" />
-                    <rect x="0" y="0" width="35" height="35" fill="none" stroke="#ef4444" strokeWidth="0.5" strokeDasharray="1,1" />
-                    <text x="17" y="17" fill="#ef4444" fontSize="6.5" textAnchor="middle" fontWeight="bold">A193 MESH</text>
-                  </g>
+                    {/* Tie Grid Bay Dimensions */}
+                    {xGrids.slice(0, -1).map((gx, idx) => {
+                      const nextGx = xGrids[idx + 1];
+                      const x1 = scaleX(gx.coord);
+                      const x2 = scaleX(nextGx.coord);
+                      const mmVal = Math.round((nextGx.coord - gx.coord) * 1000);
+                      return drawPlanCADDim(x1, 340, x2, 340, 22, `${mmVal}`);
+                    })}
+                    {yGrids.slice(0, -1).map((gy, idx) => {
+                      const nextGy = yGrids[idx + 1];
+                      const sy1 = scaleY(gy.coord);
+                      const sy2 = scaleY(nextGy.coord);
+                      const minY = Math.min(sy1, sy2);
+                      const maxY = Math.max(sy1, sy2);
+                      const mmVal = Math.round((nextGy.coord - gy.coord) * 1000);
+                      const absDiff = Math.abs(mmVal);
+                      return drawPlanCADDim(60, minY, 60, maxY, -22, `${absDiff}`, true);
+                    })}
 
-                  {/* Rendering continuity/overlap warnings for giant buildings partitioned across layout pages */}
-                  {targetSheet.layoutSegment && (() => {
-                    const indicators: React.ReactNode[] = [];
-                    const seg = targetSheet.layoutSegment;
-                    
-                    // Left Boundary
-                    if (seg.minX > minX) {
-                      const boundaryGrid = xGrids.find(g => Math.abs(g.coord - seg.minX) < 0.05);
-                      const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
-                      const cx = scaleX(seg.minX);
-                      indicators.push(
-                        <g key="cont-left">
-                          <line x1={cx} y1="35" x2={cx} y2="345" stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="5,3" />
-                          <rect x={cx + 4} y="45" width="125" height="13" fill="#1e1b4b" stroke="#f59e0b" strokeWidth="0.5" rx="2" opacity="0.85" />
-                          <text x={cx + 8} y="54" fill="#fbbf24" fontSize="5.5" fontWeight="bold">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
+                    {/* Ground Foundation Tie-Beams Layer - CAD styled Concrete outlines with inner steel lines */}
+                    {project.beams.filter(b => getBeamLevelId(b) === fdnLevel.id).map((bm) => {
+                      const startXG = xGrids.find(g => g.id === bm.startGridXId);
+                      const startYG = yGrids.find(g => g.id === bm.startGridYId);
+                      const endXG = xGrids.find(g => g.id === bm.endGridXId);
+                      const endYG = yGrids.find(g => g.id === bm.endGridYId);
+                      if (!startXG || !startYG || !endXG || !endYG) return null;
+
+                      const sx = scaleX(startXG.coord);
+                      const sy = scaleY(startYG.coord);
+                      const ex = scaleX(endXG.coord);
+                      const ey = scaleY(endYG.coord);
+
+                      const dx = ex - sx;
+                      const dy = ey - sy;
+                      const len = Math.sqrt(dx * dx + dy * dy);
+                      const ux = len > 0 ? dx / len : 1;
+                      const uy = len > 0 ? dy / len : 0;
+                      const px = -uy;
+                      const py = ux;
+
+                      const halfW = 4.0;
+                      const bx1_s = sx + px * halfW;
+                      const by1_s = sy + py * halfW;
+                      const bx2_s = ex + px * halfW;
+                      const by2_s = ey + py * halfW;
+
+                      const cx1_s = sx - px * halfW;
+                      const cy1_s = sy - py * halfW;
+                      const cx2_s = ex - px * halfW;
+                      const cy2_s = ey - py * halfW;
+
+                      const rbarW = 1.8;
+                      const rx1_s1 = sx + px * rbarW;
+                      const ry1_s1 = sy + py * rbarW;
+                      const rx2_s1 = ex + px * rbarW;
+                      const ry2_s1 = ey + py * rbarW;
+
+                      const rx1_s2 = sx - px * rbarW;
+                      const ry1_s2 = sy - py * rbarW;
+                      const rx2_s2 = ex - px * rbarW;
+                      const ry2_s2 = ey - py * rbarW;
+
+                      return (
+                        <g key={`beam-layout-${bm.id}`}>
+                          {/* Concrete boundaries */}
+                          <line x1={bx1_s} y1={by1_s} x2={bx2_s} y2={by2_s} stroke={isCad ? "#475569" : "#64748b"} strokeWidth="1" />
+                          <line x1={cx1_s} y1={cy1_s} x2={cx2_s} y2={cy2_s} stroke={isCad ? "#475569" : "#64748b"} strokeWidth="1" />
+                          
+                          {/* Rebar lines running within the beam */}
+                          <line x1={rx1_s1} y1={ry1_s1} x2={rx2_s1} y2={ry2_s1} stroke="#ef4444" strokeWidth="0.8" opacity="0.9" />
+                          <line x1={rx1_s2} y1={ry1_s2} x2={rx2_s2} y2={ry2_s2} stroke="#ef4444" strokeWidth="0.8" opacity="0.9" />
+
+                          {/* Text note callouts representing structural indices */}
+                          <text 
+                            x={(sx + ex) / 2} 
+                            y={(sy + ey) / 2 - 5} 
+                            fill={isCad ? "#10b981" : "#111827"} 
+                            fontSize="5.5" 
+                            textAnchor="middle" 
+                            fontWeight="black"
+                            stroke={isCad ? "#090d16" : "#ffffff"}
+                            strokeWidth="1.5"
+                            paintOrder="stroke"
+                          >
+                            {bm.name}
+                          </text>
                         </g>
                       );
-                    }
-                    
-                    // Right Boundary
-                    if (seg.maxX < maxX) {
-                      const boundaryGrid = xGrids.find(g => Math.abs(g.coord - seg.maxX) < 0.05);
-                      const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
-                      const cx = scaleX(seg.maxX);
-                      indicators.push(
-                        <g key="cont-right">
-                          <line x1={cx} y1="35" x2={cx} y2="345" stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="5,3" />
-                          <rect x={cx - 129} y="45" width="125" height="13" fill="#1e1b4b" stroke="#f59e0b" strokeWidth="0.5" rx="2" opacity="0.85" />
-                          <text x={cx - 125} y="54" fill="#fbbf24" fontSize="5.5" fontWeight="bold">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
+                    })}
+
+                    {/* Footing Pad Bases Layer - Rendered as detailed cyan squares with starter columns and labels */}
+                    {project.columns.filter(c => getColLevelId(c) === fdnLevel.id).map((col) => {
+                      const gx = xGrids.find(g => g.id === col.gridXId);
+                      const gy = yGrids.find(g => g.id === col.gridYId);
+                      if (!gx || !gy) return null;
+
+                      const cx = scaleX(gx.coord);
+                      const cy = scaleY(gy.coord);
+                      
+                      // Determine Type sizing visually
+                      const baseSize = col.width >= 300 ? 32 : 24;
+                      const baseTypeLabel = col.width >= 300 ? "F-B" : "F-A";
+                      const colLabel = col.name || `Col-${gx.label}${gy.label}`;
+
+                      return (
+                        <g key={`pad-base-layout-${col.id}`}>
+                          {/* Concrete Pad Outline in neon-blue/cyan */}
+                          <rect x={cx - baseSize/2} y={cy - baseSize/2} width={baseSize} height={baseSize} fill={isCad ? "#0e1726" : "#ffffff"} stroke={isCad ? "#00ffff" : "#1d4ed8"} strokeWidth="1.2" />
+                          {/* Concrete Offset Line representing cover */}
+                          <rect x={cx - baseSize/2 + 2} y={cy - baseSize/2 + 2} width={baseSize - 4} height={baseSize - 4} fill="none" stroke={isCad ? "#0284c7" : "#3b82f6"} strokeWidth="0.5" strokeDasharray="1.5,1.5" opacity="0.8" />
+                          {/* Red diagonal mesh hatching cross representing reinforcement */}
+                          <line x1={cx - baseSize/2 + 2.5} y1={cy - baseSize/2 + 2.5} x2={cx + baseSize/2 - 2.5} y2={cy + baseSize/2 - 2.5} stroke="#ef4444" strokeWidth="0.5" strokeDasharray="1,2" opacity="0.5" />
+                          <line x1={cx + baseSize/2 - 2.5} y1={cy - baseSize/2 + 2.5} x2={cx - baseSize/2 + 2.5} y2={cy + baseSize/2 - 2.5} stroke="#ef4444" strokeWidth="0.5" strokeDasharray="1,2" opacity="0.5" />
+                          
+                          {/* Column Pier Starter Core - styled green with 4 corner steel dots like real drafting */}
+                          <rect x={cx - 4.5} y={cy - 4.5} width="9" height="9" fill={isCad ? "#064e3b" : "#dcfce7"} stroke={isCad ? "#10b981" : "#15803d"} strokeWidth="0.8" />
+                          <circle cx={cx - 3.2} cy={cy - 3.2} r="0.7" fill="#ef4444" />
+                          <circle cx={cx + 3.2} cy={cy - 3.2} r="0.7" fill="#ef4444" />
+                          <circle cx={cx - 3.2} cy={cy + 3.2} r="0.7" fill="#ef4444" />
+                          <circle cx={cx + 3.2} cy={cy + 3.2} r="0.7" fill="#ef4444" />
+                          
+                          {/* Footing level text labels placed perfectly to prevent overlaps */}
+                          <g transform={`translate(${cx + baseSize/2 + 2}, ${cy})`}>
+                            <text x="0" y="-1.5" fill={isCad ? "#00ffff" : "#1d4ed8"} fontSize="5.2" fontWeight="black" fontFamily="monospace">
+                              {baseTypeLabel}
+                            </text>
+                            <text x="0" y="4.5" fill={isCad ? "#ffffff" : "#111827"} fontSize="4.8" fontWeight="bold" fontFamily="monospace">
+                              {colLabel}
+                            </text>
+                          </g>
                         </g>
                       );
-                    }
+                    })}
 
-                    // Bottom Boundary (minY) - Note: y is inverted so minY matches high SVG y (bottom)
-                    if (seg.minY > minY) {
-                      const boundaryGrid = yGrids.find(g => Math.abs(g.coord - seg.minY) < 0.05);
-                      const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
-                      const cy = scaleY(seg.minY);
-                      indicators.push(
-                        <g key="cont-bottom">
-                          <line x1="95" y1={cy} x2="705" y2={cy} stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="5,3" />
-                          <text x="400" y={cy - 6} fill="#fbbf24" fontSize="5.5" fontWeight="bold" textAnchor="middle">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
-                        </g>
-                      );
-                    }
+                    {/* Procedural Mesh Indicators elegantly distributed across available bays */}
+                    {(() => {
+                      const meshNodes: React.ReactNode[] = [];
+                      for (let idx = 0; idx < xGrids.length - 1; idx++) {
+                        for (let idy = 0; idy < yGrids.length - 1; idy++) {
+                          // alternate bays for balanced aesthetic density
+                          if ((idx + idy) % 2 === 0) {
+                            const gx1 = xGrids[idx];
+                            const gx2 = xGrids[idx + 1];
+                            const gy1 = yGrids[idy];
+                            const gy2 = yGrids[idy + 1];
 
-                    // Top Boundary (maxY) - Note: y is inverted so maxY matches low SVG y (top)
-                    if (seg.maxY < maxY) {
-                      const boundaryGrid = yGrids.find(g => Math.abs(g.coord - seg.maxY) < 0.05);
-                      const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
-                      const cy = scaleY(seg.maxY);
-                      indicators.push(
-                        <g key="cont-top">
-                          <line x1="95" y1={cy} x2="705" y2={cy} stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="5,3" />
-                          <text x="400" y={cy + 10} fill="#fbbf24" fontSize="5.5" fontWeight="bold" textAnchor="middle">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
-                        </g>
-                      );
-                    }
+                            const cx1 = scaleX(gx1.coord);
+                            const cx2 = scaleX(gx2.coord);
+                            const cy1 = scaleY(gy1.coord);
+                            const cy2 = scaleY(gy2.coord);
 
-                    return indicators;
-                  })()}
+                            const midX = (cx1 + cx2) / 2;
+                            const midY = (cy1 + cy2) / 2;
 
-                </svg>
-                {/* Scale reference bar */}
-                <span className="absolute bottom-2 left-3 font-mono text-[7px] text-gray-500 bg-black/40 px-2 py-0.5 rounded">
-                  CAD SCALE: 1:50 METRIC PROJECTIONS
-                </span>
+                            const w = Math.abs(cx2 - cx1);
+                            const h = Math.abs(cy2 - cy1);
+
+                            // guarantee they fit inside with adequate margin space
+                            if (w > 70 && h > 70) {
+                              meshNodes.push(drawMeshIndicator(midX, midY));
+                            }
+                          }
+                        }
+                      }
+                      return meshNodes;
+                    })()}
+
+                    {/* Rendering continuity/overlap warnings for giant buildings partitioned across layout pages */}
+                    {targetSheet.layoutSegment && (() => {
+                      const indicators: React.ReactNode[] = [];
+                      const seg = targetSheet.layoutSegment;
+                      
+                      // Left Boundary
+                      if (seg.minX > minX) {
+                        const boundaryGrid = xGrids.find(g => Math.abs(g.coord - seg.minX) < 0.05);
+                        const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
+                        const cx = scaleX(seg.minX);
+                        indicators.push(
+                          <g key="cont-left">
+                            <line x1={cx} y1="35" x2={cx} y2="345" stroke="#f59e0b" strokeWidth="2" strokeDasharray="4,2" />
+                            <rect x={cx + 4} y="45" width="125" height="13" fill="#1e1b4b" stroke="#f59e0b" strokeWidth="0.5" rx="2" opacity="0.85" />
+                            <text x={cx + 8} y="54" fill="#fbbf24" fontSize="5.5" fontWeight="bold">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
+                          </g>
+                        );
+                      }
+                      
+                      // Right Boundary
+                      if (seg.maxX < maxX) {
+                        const boundaryGrid = xGrids.find(g => Math.abs(g.coord - seg.maxX) < 0.05);
+                        const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
+                        const cx = scaleX(seg.maxX);
+                        indicators.push(
+                          <g key="cont-right">
+                            <line x1={cx} y1="35" x2={cx} y2="345" stroke="#f59e0b" strokeWidth="2" strokeDasharray="4,2" />
+                            <rect x={cx - 129} y="45" width="125" height="13" fill="#1e1b4b" stroke="#f59e0b" strokeWidth="0.5" rx="2" opacity="0.85" />
+                            <text x={cx - 125} y="54" fill="#fbbf24" fontSize="5.5" fontWeight="bold">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
+                          </g>
+                        );
+                      }
+
+                      // Bottom Boundary (minY) - Note: y is inverted so minY matches high SVG y (bottom)
+                      if (seg.minY > minY) {
+                        const boundaryGrid = yGrids.find(g => Math.abs(g.coord - seg.minY) < 0.05);
+                        const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
+                        const cy = scaleY(seg.minY);
+                        indicators.push(
+                          <g key="cont-bottom">
+                            <line x1="95" y1={cy} x2="705" y2={cy} stroke="#f59e0b" strokeWidth="2" strokeDasharray="4,2" />
+                            <text x="400" y={cy - 6} fill="#fbbf24" fontSize="5.5" fontWeight="bold" textAnchor="middle">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
+                          </g>
+                        );
+                      }
+
+                      // Top Boundary (maxY) - Note: y is inverted so maxY matches low SVG y (top)
+                      if (seg.maxY < maxY) {
+                        const boundaryGrid = yGrids.find(g => Math.abs(g.coord - seg.maxY) < 0.05);
+                        const boundaryLabel = boundaryGrid ? boundaryGrid.label : "";
+                        const cy = scaleY(seg.maxY);
+                        indicators.push(
+                          <g key="cont-top">
+                            <line x1="95" y1={cy} x2="705" y2={cy} stroke="#f59e0b" strokeWidth="2" strokeDasharray="4,2" />
+                            <text x="400" y={cy + 10} fill="#fbbf24" fontSize="5.5" fontWeight="bold" textAnchor="middle">CONTINUITY LIMIT (GRID {boundaryLabel})</text>
+                          </g>
+                        );
+                      }
+
+                      return indicators;
+                    })()}
+
+                  </svg>
+                  {/* Scale reference bar */}
+                  <span className="absolute bottom-2 left-3 font-mono text-[7px] text-gray-500 bg-black/40 px-2 py-0.5 rounded">
+                    CAD SCALE: 1:50 METRIC PROJECTIONS
+                  </span>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {category === "COLUMN_FOUNDATION_DETAILS" && (() => {
             const lineStroke = isCad ? "#e2e8f0" : "#1e293b";
