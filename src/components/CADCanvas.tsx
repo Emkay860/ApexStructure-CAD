@@ -815,9 +815,40 @@ EOF`;
                 </button>
               </div>
 
-              <p className="text-[11px] text-[#acacb1] mb-3 leading-relaxed">
+              <p className="text-[11px] text-[#acacb1] mb-2 leading-relaxed">
                 Skip manually sketching support systems! Import General Arrangement (GA) alignments from DXF exports. We parse AutoCAD <code className="bg-[#27272a] text-[#f4f4f5] px-1 py-0.5 rounded">CIRCLE</code> commands as columns, and <code className="bg-[#27272a] text-[#f4f4f5] px-1 py-0.5 rounded">LINE</code> commands as beams.
               </p>
+
+              {/* AutoCAD DXF Drafting & Axis Alignment Guide */}
+              <div className="bg-[#1c1917]/95 border border-amber-500/20 p-3 rounded-lg mb-3 text-[10.5px] leading-relaxed select-text font-sans max-h-[220px] overflow-y-auto custom-scrollbar">
+                <span className="font-mono font-extrabold text-[#f59e0b] block border-b border-amber-950/50 pb-1 mb-1.5 uppercase tracking-wide text-[10px]">
+                  📋 AutoCAD DXF Drafting & Axis Alignment Guide
+                </span>
+                <ul className="list-disc pl-4 space-y-1 text-gray-300">
+                  <li><strong>Coordinate Origin Point (0,0)</strong>: Before exporting your DXF, select all drawing elements in CAD and move them so your bottom-left column intersection sits exactly at <strong>X=0, Y=0 (the absolute WCS origin)</strong>. This avoids giant offsets.</li>
+                  <li><strong>Column Representation (Circles)</strong>: Columns must be drawn as circular AutoCAD <code>CIRCLE</code> geometry. Center points of circles register center coordinates, and diameter represents pillar size.</li>
+                  <li><strong>Beam Representation (Lines)</strong>: Beams must be drawn as single <code>LINE</code> geometry connecting center points. Do not draw double-parallel wall lines or heavy polylines.</li>
+                  <li><strong>Exporting Settings</strong>: Standard text-based <strong>AutoCAD 2007/2012 ASCII DXF (*.dxf)</strong> is highly recommended for standard decoding compatibility.</li>
+                </ul>
+                
+                <div className="mt-2 border-t border-amber-900/20 pt-2 font-mono text-[9.5px]/1.3 text-[#a1a1aa] bg-[#121214] p-2 rounded border border-[#27272a]">
+                  <span className="text-[#a78bfa] block font-bold mb-1">📐 AutoCAD Blueprint Layout Standard:</span>
+                  <pre className="whitespace-pre">
+{`   Y Axis
+     ▲ [B] ---------------------- (Line element = Beam)
+     │     │                    │
+     │   (Circle = Column)      │
+     │    (O)                  (O)
+     │     │                    │
+     │     │                    │
+    0,0 ──[A]───────────────────[C]──► X Axis
+  (Origin Pillar sits on 0,0 Coordinate)`}
+                  </pre>
+                  <span className="block mt-1.5 text-[9px] text-[#3fc1ff] leading-normal font-sans">
+                    💡 <em>Note: Our smart analyzer will scan these endpoints, snap nearby alignments (&lt;600mm) into uniform grid axes (A, B, C / 1, 2, 3), and set up columns & beams automatically!</em>
+                  </span>
+                </div>
+              </div>
 
               <div className="space-y-3">
                 <div>

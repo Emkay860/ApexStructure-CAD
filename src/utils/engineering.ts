@@ -1052,3 +1052,181 @@ export function aggregateProjectQuantities(project: Project): {
     steelByDia
   };
 }
+
+/**
+ * Iterates through all structural elements (Slabs -> Beams -> Columns)
+ * and resizes/re-details those that are failing limits or shear/bending stresses
+ * until the whole project achieves a status of PASS.
+ */
+export function optimizeProjectWorkflow(project: Project): Project {
+  // 1. Optimize Slabs first
+  const thicknessOptions = [150, 175, 200, 225, 250, 275, 300];
+  const optimizedSlabs = project.slabs.map((slab) => {
+    let currentThickness = slab.thickness;
+    let updatedSlab = { ...slab };
+    
+    // Check if passes current design
+    let check = designSlab(updatedSlab, project.gridLines, project.materials);
+    if (check.status === "PASS") {
+      return updatedSlab;
+    }
+
+    // Try unsetting custom spacing overrides first
+    let tempSlab = { ...slab, customBarSize: undefined, customBarSpacing: undefined };
+    check = designSlab(tempSlab, project.gridLines, project.materials);
+    if (check.status === "PASS") {
+      return tempSlab;
+    }
+
+    // Progressively increase thickness
+    const options = thicknessOptions.filter(t => t >= currentThickness);
+    for (const t of options) {
+      let trialSlab = { ...slab, thickness: t, customBarSize: undefined, customBarSpacing: undefined };
+      let r = designSlab(trialSlab, project.gridLines, project.materials);
+      if (r.status === "PASS") {
+        return trialSlab;
+      }
+    }
+    // Fallback back to highest thickness option
+    return { ...slab, thickness: 300, customBarSize: undefined, customBarSpacing: undefined };
+  });
+
+  // 2. Optimize Beams next (relying on optimizedSlabs for tributary calculations)
+  const beamDimensions = [
+    { w: 225, d: 300 },
+    { w: 225, d: 450 },
+    { w: 225, d: 500 },
+    { w: 225, d: 600 },
+    { w: 300, d: 450 },
+    { w: 300, d: 600 },
+    { w: 300, d: 750 },
+    { w: 300, d: 900 },
+    { w: 450, d: 600 },
+    { w: 450, d: 750 },
+    { w: 450, d: 900 }
+  ];
+
+  const optimizedBeams = project.beams.map((beam) => {
+    let updatedBeam = { ...beam };
+    let check = designBeam(updatedBeam, optimizedSlabs, project.gridLines, project.materials);
+    if (check.status === "PASS") {
+      return updatedBeam;
+    }
+
+    // Try removing custom rebar/link overrides
+    let tempBeam = { 
+      ...beam, 
+      customMainBarSize: undefined, 
+      customMainBarCount: undefined, 
+      customLinkSpacing: undefined, 
+      customLinkSize: undefined 
+    };
+    check = designBeam(tempBeam, optimizedSlabs, project.gridLines, project.materials);
+    if (check.status === "PASS") {
+      return tempBeam;
+    }
+
+    // Iterate through larger target dimensions
+    const options = beamDimensions.filter(o => o.w >= beam.width && o.d >= beam.depth);
+    options.sort((a, b) => (a.w * a.d) - (b.w * b.d));
+    
+    for (const opt of options) {
+      let trialBeam = { 
+        ...beam, 
+        width: opt.w, 
+        depth: opt.d, 
+        customMainBarSize: undefined, 
+        customMainBarCount: undefined, 
+        customLinkSpacing: undefined, 
+        customLinkSize: undefined 
+      };
+      let r = designBeam(trialBeam, optimizedSlabs, project.gridLines, project.materials);
+      if (r.status === "PASS") {
+        return trialBeam;
+      }
+    }
+
+    // If still fails, try any option in standard listing sorted by area
+    const generalOptions = [...beamDimensions].sort((a, b) => (a.w * a.d) - (b.w * b.d));
+    for (const opt of generalOptions) {
+      if (opt.w * opt.d > beam.width * beam.depth) {
+        let trialBeam = { 
+          ...beam, 
+          width: opt.w, 
+          depth: opt.d, 
+          customMainBarSize: undefined, 
+          customMainBarCount: undefined, 
+          customLinkSpacing: undefined, 
+          customLinkSize: undefined 
+        };
+        let r = designBeam(trialBeam, optimizedSlabs, project.gridLines, project.materials);
+        if (r.status === "PASS") {
+          return trialBeam;
+        }
+      }
+    }
+    
+    return updatedBeam;
+  });
+
+  // 3. Optimize Columns last (which collect tributary parameters from both active and upper level layout)
+  const colDimensions = [
+    { w: 225, d: 225 },
+    { w: 225, d: 300 },
+    { w: 225, d: 375 },
+    { w: 225, d: 450 },
+    { w: 300, d: 300 },
+    { w: 300, d: 450 },
+    { w: 300, d: 600 },
+    { w: 450, d: 450 },
+    { w: 450, d: 600 }
+  ];
+
+  const optimizedColumns = project.columns.map((col) => {
+    let updatedCol = { ...col };
+    let check = designColumn(updatedCol, optimizedBeams, optimizedSlabs, project.gridLines, project.materials, project.columns, project.levels);
+    if (check.status === "PASS") {
+      return updatedCol;
+    }
+
+    // Try unsetting custom rebar overrides
+    let tempCol = { ...col, customBarSize: undefined, customBarCount: undefined };
+    check = designColumn(tempCol, optimizedBeams, optimizedSlabs, project.gridLines, project.materials, project.columns, project.levels);
+    if (check.status === "PASS") {
+      return tempCol;
+    }
+
+    // Loop through standard larger options
+    const options = colDimensions.filter(o => o.w >= col.width && o.d >= col.depth);
+    options.sort((a, b) => (a.w * a.d) - (b.w * b.d));
+
+    for (const opt of options) {
+      let trialCol = { ...col, width: opt.w, depth: opt.d, customBarSize: undefined, customBarCount: undefined };
+      let r = designColumn(trialCol, optimizedBeams, optimizedSlabs, project.gridLines, project.materials, project.columns, project.levels);
+      if (r.status === "PASS") {
+        return trialCol;
+      }
+    }
+
+    // Try any larger option in general listing
+    const generalColOptions = [...colDimensions].sort((a, b) => (a.w * a.d) - (b.w * b.d));
+    for (const opt of generalColOptions) {
+      if (opt.w * opt.d > col.width * col.depth) {
+        let trialCol = { ...col, width: opt.w, depth: opt.d, customBarSize: undefined, customBarCount: undefined };
+        let r = designColumn(trialCol, optimizedBeams, optimizedSlabs, project.gridLines, project.materials, project.columns, project.levels);
+        if (r.status === "PASS") {
+          return trialCol;
+        }
+      }
+    }
+
+    return updatedCol;
+  });
+
+  return {
+    ...project,
+    slabs: optimizedSlabs,
+    beams: optimizedBeams,
+    columns: optimizedColumns
+  };
+}

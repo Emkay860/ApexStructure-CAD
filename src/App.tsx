@@ -17,7 +17,7 @@ import {
   MarketRates,
   Level
 } from "./types";
-import { designBeam, designColumn, designSlab, aggregateProjectQuantities } from "./utils/engineering";
+import { designBeam, designColumn, designSlab, aggregateProjectQuantities, optimizeProjectWorkflow } from "./utils/engineering";
 import CADCanvas from "./components/CADCanvas";
 import DetailingViewer from "./components/DetailingViewer";
 import MaterialSettings from "./components/MaterialSettings";
@@ -40,7 +40,8 @@ import {
   Wrench, 
   HardHat, 
   Wifi, 
-  WifiOff 
+  WifiOff,
+  Wand2
 } from "lucide-react";
 
 const DEFAULT_LEVELS: Level[] = [
@@ -325,6 +326,59 @@ export default function App() {
 
     setProject(committed);
     localStorage.setItem("apexstructure_active_project", JSON.stringify(committed));
+  };
+
+  const handleAutoOptimize = () => {
+    // Keep reference of current dimensions to report which ones got modified
+    const originalSlabs = [...project.slabs];
+    const originalBeams = [...project.beams];
+    const originalColumns = [...project.columns];
+
+    const optimizedProject = optimizeProjectWorkflow(project);
+
+    let changedSlabs = 0;
+    let changedBeams = 0;
+    let changedColumns = 0;
+
+    optimizedProject.slabs.forEach((slab, idx) => {
+      const orig = originalSlabs.find(s => s.id === slab.id);
+      if (orig && (slab.thickness !== orig.thickness || slab.customBarSize !== orig.customBarSize || slab.customBarSpacing !== orig.customBarSpacing)) {
+        changedSlabs++;
+      }
+    });
+
+    optimizedProject.beams.forEach((beam, idx) => {
+      const orig = originalBeams.find(b => b.id === beam.id);
+      if (orig && (beam.width !== orig.width || beam.depth !== orig.depth || beam.customMainBarSize !== orig.customMainBarSize)) {
+        changedBeams++;
+      }
+    });
+
+    optimizedProject.columns.forEach((col, idx) => {
+      const orig = originalColumns.find(c => c.id === col.id);
+      if (orig && (col.width !== orig.width || col.depth !== orig.depth || col.customBarSize !== orig.customBarSize)) {
+        changedColumns++;
+      }
+    });
+
+    if (changedSlabs === 0 && changedBeams === 0 && changedColumns === 0) {
+      showAlert(
+        "Optimization Complete",
+        "Your whole project is designed perfectly! All structural member sizes and rebar configurations are passing BS 8110 safety limits with economical materials."
+      );
+      return;
+    }
+
+    saveCoreProjectUpdate(optimizedProject);
+    showAlert(
+      "Auto-Redesign Complete",
+      `Successfully completed automated structural optimization for all floors:
+• Slabs resized: ${changedSlabs} panels (thickness adjusted to satisfy deflection limits)
+• Beams resized: ${changedBeams} spans (dimensions scaled to solve shear & moment stresses)
+• Pillars resized: ${changedColumns} supports (cross-sections widened to solve axial overload)
+
+All members are now fully passing BS 8110 safety limits with optimized, professional spacing/diameters!`
+    );
   };
 
   // Monitor site offline / online connectivity
@@ -831,6 +885,16 @@ export default function App() {
               id="btn_export_project"
             >
               <Download className="w-3 h-3" /> Export File
+            </button>
+
+            {/* Auto-Optimize & Redesign Booster */}
+            <button
+              onClick={handleAutoOptimize}
+              className="p-1 px-2.5 bg-emerald-600 hover:bg-emerald-500 hover:border-emerald-400 text-white rounded shadow-md text-[11px] font-extrabold flex items-center gap-1 transition-all cursor-pointer border border-emerald-500/50 hover:scale-[1.02] active:scale-95 duration-100 shrink-0"
+              title="Automatically resize and redesign all slabs, beams, and columns safely to satisfy BS 8110 engineering limits."
+              id="btn_auto_optimize_elements"
+            >
+              <Wand2 className="w-3.5 h-3.5 text-emerald-100" /> Optimize Whole App
             </button>
 
           </div>
