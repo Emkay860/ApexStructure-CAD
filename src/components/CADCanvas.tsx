@@ -155,20 +155,27 @@ export default function CADCanvas({
   // Filter project elements per floor level
   const isFoundationLevel = activeLevelId === "lvl_foundation";
   const activeLevelColumns = isFoundationLevel
-    ? columns.filter(c => c.levelId === "lvl_ground" || !c.levelId)
+    ? (columns.filter(c => c.levelId === "lvl_foundation").length > 0
+       ? columns.filter(c => c.levelId === "lvl_foundation")
+       : columns.filter(c => c.levelId === "lvl_ground" || !c.levelId).map(col => ({
+           ...col,
+           levelId: "lvl_foundation"
+         })))
     : columns.filter(c => c.levelId === activeLevelId);
   const activeLevelBeams = isFoundationLevel
-    ? beams.filter(b => b.levelId === "lvl_ground" || !b.levelId)
+    ? (beams.filter(b => b.levelId === "lvl_foundation").length > 0
+       ? beams.filter(b => b.levelId === "lvl_foundation")
+       : beams.filter(b => b.levelId === "lvl_ground" || !b.levelId))
     : beams.filter(b => b.levelId === activeLevelId);
   const activeLevelSlabs = isFoundationLevel
     ? []
     : slabs.filter(s => s.levelId === activeLevelId);
 
   const otherLevelColumns = isFoundationLevel
-    ? columns.filter(c => c.levelId !== "lvl_ground" && !!c.levelId)
+    ? columns.filter(c => c.levelId !== "lvl_ground" && c.levelId !== "lvl_foundation" && !!c.levelId)
     : columns.filter(c => c.levelId !== activeLevelId);
   const otherLevelBeams = isFoundationLevel
-    ? beams.filter(b => b.levelId !== "lvl_ground" && !!b.levelId)
+    ? beams.filter(b => b.levelId !== "lvl_ground" && b.levelId !== "lvl_foundation" && !!b.levelId)
     : beams.filter(b => b.levelId !== activeLevelId);
   const otherLevelSlabs = isFoundationLevel
     ? slabs
@@ -637,6 +644,65 @@ EOF`;
                 ))}
               </select>
             </div>
+
+            {/* Substructure Booster Button (Generate Pad Footings) */}
+            {isFoundationLevel && (
+              <button
+                onClick={() => {
+                  const upperCols = columns.filter(c => c.levelId !== "lvl_foundation");
+                  const existingFdnCols = columns.filter(c => c.levelId === "lvl_foundation");
+                  const missingFdnCols: Column[] = [];
+
+                  const coordinateMap = new Set<string>();
+                  existingFdnCols.forEach(c => coordinateMap.add(`${c.gridXId}_${c.gridYId}`));
+
+                  upperCols.forEach(c => {
+                    const key = `${c.gridXId}_${c.gridYId}`;
+                    if (!coordinateMap.has(key)) {
+                      coordinateMap.add(key);
+                      missingFdnCols.push({
+                        id: `col_fdn_gen_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+                        levelId: "lvl_foundation",
+                        gridXId: c.gridXId,
+                        gridYId: c.gridYId,
+                        shape: c.shape || ColumnShape.RECTANGULAR,
+                        width: c.width || 225,
+                        depth: c.depth || 225,
+                        height: 1.5,
+                        concreteGrade: c.concreteGrade || 20,
+                        steelGrade: c.steelGrade || 410,
+                        tributaryArea: c.tributaryArea || 12,
+                        axialLoadGk: c.axialLoadGk || 0,
+                        axialLoadQk: c.axialLoadQk || 0,
+                        customFootingWidth: c.customFootingWidth || 1200,
+                        customFootingThickness: c.customFootingThickness || 350,
+                        customFootingBarSize: c.customFootingBarSize || 12,
+                        customFootingBarSpacing: c.customFootingBarSpacing || 150
+                      });
+                    }
+                  });
+
+                  if (missingFdnCols.length === 0) {
+                    showAlert("Alignment Complete", "All continuous support columns already have corresponding pad footing substructures in place on the Foundation Level!");
+                    return;
+                  }
+
+                  const updatedProject = {
+                    ...project,
+                    columns: [...columns, ...missingFdnCols]
+                  };
+                  onUpdateProject(updatedProject);
+                  showAlert(
+                    "Pad Footings Generated",
+                    `Success! Automatically aligned and generated ${missingFdnCols.length} pad footing structures with starter pillars at all continuous floor column coordinate locations.`
+                  );
+                }}
+                className="bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-[10.5px] font-bold px-2.5 py-1 rounded shadow border border-emerald-500 hover:scale-[1.03] active:scale-95 transition-all duration-150 cursor-pointer flex items-center gap-1 shrink-0 animate-pulse"
+                title="Automatically generate pad footings & starter columns under all continuous columns in the project"
+              >
+                <span>⚡ GENERATE PAD FOOTINGS</span>
+              </button>
+            )}
 
             {/* 2. AutoCAD DXF GA Importer Activator */}
             <button

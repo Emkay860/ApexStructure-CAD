@@ -343,9 +343,10 @@ export default function App() {
 
   // Structural element actions
   const handleAddColumn = (gxId: string, gyId: string) => {
+    const targetLvl = activeLevelId === "lvl_foundation" ? "lvl_ground" : activeLevelId;
     const newCol: Column = {
       id: `col_${Date.now()}`,
-      levelId: activeLevelId === "lvl_foundation" ? "lvl_ground" : activeLevelId,
+      levelId: targetLvl,
       gridXId: gxId,
       gridYId: gyId,
       shape: ColumnShape.RECTANGULAR,
@@ -358,9 +359,40 @@ export default function App() {
       axialLoadGk: 0,
       axialLoadQk: 0
     };
+
+    // Check if a foundation column already exists at this coordinate grid position
+    const fdnExists = project.columns.some(
+      c => c.levelId === "lvl_foundation" && c.gridXId === gxId && c.gridYId === gyId
+    );
+
+    let updatedColumns = [...project.columns, newCol];
+
+    if (!fdnExists) {
+      const provFdnCol: Column = {
+        id: `col_fdn_prov_${Date.now()}`,
+        levelId: "lvl_foundation",
+        gridXId: gxId,
+        gridYId: gyId,
+        shape: ColumnShape.RECTANGULAR,
+        width: 225,
+        depth: 225,
+        height: 1.5,
+        concreteGrade: 20,
+        steelGrade: 410,
+        tributaryArea: 12,
+        axialLoadGk: 0,
+        axialLoadQk: 0,
+        customFootingWidth: 1200,
+        customFootingThickness: 350,
+        customFootingBarSize: 12,
+        customFootingBarSpacing: 150
+      };
+      updatedColumns.push(provFdnCol);
+    }
+
     saveCoreProjectUpdate({
       ...project,
-      columns: [...project.columns, newCol]
+      columns: updatedColumns
     });
     setSelectedElement({ type: "column", id: newCol.id });
   };
