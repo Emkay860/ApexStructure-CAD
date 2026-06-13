@@ -1223,10 +1223,78 @@ export function optimizeProjectWorkflow(project: Project): Project {
     return updatedCol;
   });
 
+  // 4. Optimize Pad Footings (on foundation level or base columns)
+  const nonFdnLevels = (project.levels || []).filter(l => l.id !== "lvl_foundation" && !l.name.toLowerCase().includes("foundation"));
+  const lowestLvlId = [...nonFdnLevels].sort((a, b) => a.elevation - b.elevation)[0]?.id || "lvl_ground";
+
+  const optimizedColumnsWithFootings = optimizedColumns.map((col) => {
+    const isFootingCol = col.levelId === "lvl_foundation" || col.levelId === lowestLvlId || !col.levelId;
+    if (!isFootingCol) {
+      return col;
+    }
+
+    let updatedCol = { ...col };
+    let fdnCheck = designFooting(updatedCol, optimizedBeams, optimizedSlabs, project.gridLines, project.materials, optimizedColumns, project.levels);
+    if (fdnCheck.status === "PASS") {
+      return updatedCol;
+    }
+
+    // Try unsetting custom footing properties first to let standard check auto-calculate passing ones
+    let tempCol = {
+      ...col,
+      customFootingWidth: undefined,
+      customFootingThickness: undefined,
+      customFootingBarSize: undefined,
+      customFootingBarSpacing: undefined
+    };
+    fdnCheck = designFooting(tempCol, optimizedBeams, optimizedSlabs, project.gridLines, project.materials, optimizedColumns, project.levels);
+    if (fdnCheck.status === "PASS") {
+      return {
+        ...col,
+        customFootingWidth: fdnCheck.width,
+        customFootingThickness: fdnCheck.thickness,
+        customFootingBarSize: fdnCheck.barSize,
+        customFootingBarSpacing: fdnCheck.barSpacing
+      };
+    }
+
+    // Try upscaling width and thickness sequentially until it passes
+    const widthTries = [1000, 1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900, 2000, 2200, 2400, 2600, 2800, 3000];
+    const thicknessTries = [300, 350, 400, 450, 500, 600];
+
+    let solved = false;
+    for (const width of widthTries) {
+      for (const thick of thicknessTries) {
+        let trialCol = {
+          ...col,
+          customFootingWidth: width,
+          customFootingThickness: thick,
+          customFootingBarSize: undefined,
+          customFootingBarSpacing: undefined
+        };
+        let checkF = designFooting(trialCol, optimizedBeams, optimizedSlabs, project.gridLines, project.materials, optimizedColumns, project.levels);
+        if (checkF.status === "PASS") {
+          updatedCol = {
+            ...col,
+            customFootingWidth: checkF.width,
+            customFootingThickness: checkF.thickness,
+            customFootingBarSize: checkF.barSize,
+            customFootingBarSpacing: checkF.barSpacing
+          };
+          solved = true;
+          break;
+        }
+      }
+      if (solved) break;
+    }
+
+    return updatedCol;
+  });
+
   return {
     ...project,
     slabs: optimizedSlabs,
     beams: optimizedBeams,
-    columns: optimizedColumns
+    columns: optimizedColumnsWithFootings
   };
 }

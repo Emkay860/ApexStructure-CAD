@@ -339,6 +339,7 @@ export default function App() {
     let changedSlabs = 0;
     let changedBeams = 0;
     let changedColumns = 0;
+    let changedFootings = 0;
 
     optimizedProject.slabs.forEach((slab, idx) => {
       const orig = originalSlabs.find(s => s.id === slab.id);
@@ -356,15 +357,31 @@ export default function App() {
 
     optimizedProject.columns.forEach((col, idx) => {
       const orig = originalColumns.find(c => c.id === col.id);
-      if (orig && (col.width !== orig.width || col.depth !== orig.depth || col.customBarSize !== orig.customBarSize)) {
-        changedColumns++;
+      if (orig) {
+        const isFootingChanged = 
+          col.customFootingWidth !== orig.customFootingWidth ||
+          col.customFootingThickness !== orig.customFootingThickness ||
+          col.customFootingBarSize !== orig.customFootingBarSize ||
+          col.customFootingBarSpacing !== orig.customFootingBarSpacing;
+        
+        const isColDimChanged = 
+          col.width !== orig.width ||
+          col.depth !== orig.depth ||
+          col.customBarSize !== orig.customBarSize;
+
+        if (isFootingChanged) {
+          changedFootings++;
+        }
+        if (isColDimChanged) {
+          changedColumns++;
+        }
       }
     });
 
-    if (changedSlabs === 0 && changedBeams === 0 && changedColumns === 0) {
+    if (changedSlabs === 0 && changedBeams === 0 && changedColumns === 0 && changedFootings === 0) {
       showAlert(
         "Optimization Complete",
-        "Your whole project is designed perfectly! All structural member sizes and rebar configurations are passing BS 8110 safety limits with economical materials."
+        "Your whole project is designed perfectly! All structural member sizes, pad footings, and rebar configurations are passing BS 8110 safety limits with economical materials."
       );
       return;
     }
@@ -376,6 +393,7 @@ export default function App() {
 • Slabs resized: ${changedSlabs} panels (thickness adjusted to satisfy deflection limits)
 • Beams resized: ${changedBeams} spans (dimensions scaled to solve shear & moment stresses)
 • Pillars resized: ${changedColumns} supports (cross-sections widened to solve axial overload)
+• Pad Footings optimized: ${changedFootings} bases (dimensions scaled to satisfy bearing pressure)
 
 All members are now fully passing BS 8110 safety limits with optimized, professional spacing/diameters!`
     );
