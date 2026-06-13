@@ -25,6 +25,8 @@ import BOQTable from "./components/BOQTable";
 import { generateBOQ } from "./utils/boq";
 import AnalysisResults from "./components/AnalysisResults";
 import ProjectsHub from "./components/ProjectsHub";
+import BeginnerWorkspace from "./components/BeginnerWorkspace";
+import ModeSelectorDialog from "./components/ModeSelectorDialog";
 import { 
   FolderPlus, 
   Download, 
@@ -190,6 +192,20 @@ export default function App() {
   const [isSiteOffline, setIsSiteOffline] = useState(!window.navigator.onLine);
   const [selectedElement, setSelectedElement] = useState<{ type: "column" | "beam" | "slab"; id: string } | null>(null);
   const [isProjectsHubOpen, setIsProjectsHubOpen] = useState(false);
+  
+  // Workspace Beginner vs Expert Mode states
+  const [workspaceMode, setWorkspaceMode] = useState<"beginner" | "expert">("expert");
+  const [isModeSelectorOpen, setIsModeSelectorOpen] = useState(false);
+  const [beginnerSubTab, setBeginnerSubTab] = useState<"import" | "canvas">("import");
+
+  useEffect(() => {
+    const cachedMode = localStorage.getItem("apexstructure_workspace_mode");
+    if (cachedMode === "beginner" || cachedMode === "expert") {
+      setWorkspaceMode(cachedMode);
+    } else {
+      setIsModeSelectorOpen(true);
+    }
+  }, []);
 
   // Global React Custom Alert & Custom Confirm modal state
   const [modalConfig, setModalConfig] = useState<{
@@ -723,6 +739,24 @@ export default function App() {
           {/* Backup Operations controls */}
           <div className="flex flex-wrap items-center gap-1.5">
             
+            {/* Mode Switcher Trigger */}
+            <button
+              onClick={() => setIsModeSelectorOpen(true)}
+              className={`p-1 px-2.5 rounded transition-all text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer shadow ${
+                workspaceMode === "beginner"
+                  ? "bg-blue-950/20 text-blue-400 border border-blue-500/50 hover:bg-blue-950/40"
+                  : "bg-amber-950/20 text-amber-400 border border-amber-500/40 hover:bg-amber-950/40"
+              }`}
+              title="Click to toggle between Beginner and Expert workspace routes"
+              id="btn_mode_selector_header"
+            >
+              {workspaceMode === "beginner" ? (
+                <><span>🎓 Route: Beginner</span></>
+              ) : (
+                <><span>⚙️ Route: Expert</span></>
+              )}
+            </button>
+
             {/* Local Projects Hub */}
             <button
               onClick={() => setIsProjectsHubOpen(true)}
@@ -889,9 +923,52 @@ export default function App() {
       </nav>
 
       {/* 4. MAIN WORKSPACE TAB WINDOWS */}
-      <main className="flex-1 max-w-7xl mx-auto w-full p-4 lg:p-6" id="workspace_viewport">
+      <main className="flex-1 max-w-7xl mx-auto w-full p-4 lg:p-6 flex flex-col" id="workspace_viewport">
         
-        {activeWorkspaceTab === "workspace" && (
+        {activeWorkspaceTab === "workspace" && workspaceMode === "beginner" && (
+          <div className="flex bg-[#252526] p-1 rounded-lg border border-[#2d2d2d] gap-1 max-w-lg mb-5 shrink-0 font-mono text-[10px] font-black uppercase">
+            <button
+              onClick={() => setBeginnerSubTab("import")}
+              className={`flex-1 py-1.5 px-3 text-center rounded transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                beginnerSubTab === "import"
+                  ? "bg-[#007acc] text-white font-extrabold shadow"
+                  : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              📥 GA Auto-Interpreter
+            </button>
+            <button
+              onClick={() => setBeginnerSubTab("canvas")}
+              className={`flex-1 py-1.5 px-3 text-center rounded transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                beginnerSubTab === "canvas"
+                  ? "bg-[#007acc] text-white font-extrabold shadow"
+                  : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              🏗️ Interactive Layout (CAD)
+            </button>
+          </div>
+        )}
+
+        {activeWorkspaceTab === "workspace" && workspaceMode === "beginner" && beginnerSubTab === "import" && (
+          <BeginnerWorkspace
+            project={project}
+            onLoadProject={(proj) => {
+              setProject(proj);
+              localStorage.setItem("apexstructure_active_project", JSON.stringify(proj));
+            }}
+            showAlert={showAlert}
+            showConfirm={showConfirm}
+            setActiveWorkspaceTab={setActiveWorkspaceTab}
+            onAddLevel={handleAddLevel}
+            onDeleteLevel={handleDeleteLevel}
+            onUpdateLevel={handleUpdateLevel}
+            onApplyComplete={() => setBeginnerSubTab("canvas")}
+          />
+        )}
+
+        {((activeWorkspaceTab === "workspace" && workspaceMode === "expert") ||
+          (activeWorkspaceTab === "workspace" && workspaceMode === "beginner" && beginnerSubTab === "canvas")) && (
           <CADCanvas
             project={project}
             onUpdateProject={saveCoreProjectUpdate}
@@ -1021,6 +1098,20 @@ export default function App() {
         }}
         showAlert={showAlert}
         showConfirm={showConfirm}
+      />
+
+      <ModeSelectorDialog
+        isOpen={isModeSelectorOpen}
+        onClose={() => setIsModeSelectorOpen(false)}
+        selectedMode={workspaceMode}
+        onSelectMode={(mode) => {
+          setWorkspaceMode(mode);
+          localStorage.setItem("apexstructure_workspace_mode", mode);
+          showAlert(
+            "Workspace Route Updated",
+            `Successfully entered ${mode === "beginner" ? "Beginner (Auto-GA interpreter)" : "Expert (Pro CAD Desk)"} mode.`
+          );
+        }}
       />
 
     </div>

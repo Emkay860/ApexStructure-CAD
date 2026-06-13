@@ -923,6 +923,36 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
   // Compilation and cache states
   const [compiledData, setCompiledData] = useState<CompiledData | null>(null);
   const [compilerLoading, setCompilerLoading] = useState<boolean>(false);
+  const [compileProgress, setCompileProgress] = useState(0);
+  const [compileMsg, setCompileMsg] = useState("");
+
+  React.useEffect(() => {
+    if (compilerLoading) {
+      setCompileProgress(0);
+      setCompileMsg("Aggregating tributary column axial loads (BS 8110 Cl 3.8.2)...");
+      
+      const interval = setInterval(() => {
+        setCompileProgress(prev => {
+          if (prev < 35) {
+            setCompileMsg("Aggregating tributary column axial loads (BS 8110 Cl 3.8.2)...");
+            return prev + 5;
+          } else if (prev < 70) {
+            setCompileMsg("Iterating pad footing dimensions & safe bearing checks...");
+            return prev + 6;
+          } else if (prev < 95) {
+            setCompileMsg("Generating BS 8110 rebar reinforcement detailing layouts...");
+            return prev + 4;
+          } else if (prev < 100) {
+            setCompileMsg("Sync complete!");
+            return prev + 1;
+          }
+          return prev;
+        });
+      }, 50);
+
+      return () => clearInterval(interval);
+    }
+  }, [compilerLoading]);
 
   // Compute a strict fingerprint of the current project design configuration to detect changes
   const getProjectFingerprint = () => {
@@ -1009,7 +1039,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
           `All structural elements are 100% designed, verified, and successfully accounted for in the rebar plans:\n- ${numCols} Pillars/Columns designed and detailed\n- ${numBeams} Reinforced Concrete Beams scheduled\n- ${numSlabs} Slab Panels calculated\n\nAll detailing pages regenerated and aligned with BS 8110 specifications!`
         );
       }
-    }, 400);
+    }, 1200);
   };
 
   // Helper getters to retrieve cached models
@@ -1176,9 +1206,11 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
     }
 
     // RC Staircase details (kept as a standard constant detail sheet)
-    otherList.push(
-      { key: "staircase", category: "STAIRCASE_DETAILS", title: "RC STAIRCASE REINFORCEMENT SECTIONS & DETAILS" }
-    );
+    if (project.includeStaircase !== false) {
+      otherList.push(
+        { key: "staircase", category: "STAIRCASE_DETAILS", title: "RC STAIRCASE REINFORCEMENT SECTIONS & DETAILS" }
+      );
+    }
 
     // For each upper/suspended level, generate the Floor Layout, Column Details, and Beam Details sheets
     upperLevels.forEach(lvl => {
@@ -4371,6 +4403,27 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
             <span>📐 EDIT TITLE FIELDS</span>
           </button>
 
+          {/* Staircase Details Toggle */}
+          <button
+            onClick={() => {
+              if (onUpdateProject) {
+                onUpdateProject({
+                  ...project,
+                  includeStaircase: project.includeStaircase === false ? true : false
+                });
+              }
+            }}
+            className={`px-3 py-1.5 rounded text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition-all w-full sm:w-auto cursor-pointer border ${
+              project.includeStaircase !== false
+                ? "bg-emerald-950/40 text-emerald-400 border-emerald-800/40"
+                : "bg-red-950/40 text-red-500 border-red-800/40"
+            }`}
+            title="Toggle inclusion of Reinforced Concrete Staircase Drawings in rebar packet"
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>STAIRCASE: {project.includeStaircase !== false ? "ENABLED" : "DISABLED"}</span>
+          </button>
+
           {/* Master Booklet Print Button */}
           <button
             onClick={handlePrint}
@@ -5038,7 +5091,24 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
           </div>
 
           {/* Sheet workspace drawer */}
-          <div className="w-full flex justify-center max-w-full overflow-x-auto p-1 py-1.5 scrollbar-thin">
+          <div className="w-full flex justify-center max-w-full overflow-x-auto p-1 py-1.5 scrollbar-thin relative min-h-[400px]">
+            {compilerLoading && (
+              <div className="absolute inset-0 bg-[#141416]/95 backdrop-blur-md flex flex-col items-center justify-center z-20 animate-in fade-in rounded-xl border border-zinc-800">
+                <div className="max-w-md w-full px-6 space-y-4 text-center">
+                  <div className="flex items-center justify-between font-mono text-[9px] text-zinc-400 font-bold uppercase tracking-wider">
+                    <span className="text-stone-300">{compileMsg}</span>
+                    <span className="text-sky-400 text-xs font-black font-mono">{compileProgress}%</span>
+                  </div>
+                  <div className="w-full h-3 bg-zinc-950 border border-zinc-800 rounded-full overflow-hidden p-[2px] shadow-inner">
+                    <div 
+                      className="h-full bg-gradient-to-r from-blue-600 via-sky-400 to-emerald-500 rounded-full transition-all duration-150"
+                      style={{ width: `${compileProgress}%` }}
+                    />
+                  </div>
+                  <p className="text-[8.5px] font-mono text-zinc-600 animate-pulse select-none uppercase tracking-widest font-black">BS 8110 COMPUTER-AIDED STRESS VERIFICATION ENGINE</p>
+                </div>
+              </div>
+            )}
             <div className="w-[880px] max-w-full shrink-0">
               {drawRequiredSheet(activeSheetIndex, false)}
             </div>

@@ -147,6 +147,7 @@ export interface Project {
   slabs: Slab[];
   materials: MaterialProperties;
   rates: MarketRates;
+  includeStaircase?: boolean;
 }
 
 // Design Check Calculation Outcomes
