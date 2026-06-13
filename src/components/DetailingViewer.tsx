@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect } from "react";
 import { Project, Beam, Column, Slab, ColumnShape, BuildingType, Level, GridLine } from "../types";
-import { designBeam, designColumn, designSlab } from "../utils/engineering";
+import { designBeam, designColumn, designSlab, designFooting } from "../utils/engineering";
 import { 
   Printer, 
   Layers, 
@@ -55,6 +55,12 @@ interface GroupedColumns {
   baseSize: number;
   baseRebar: string;
   ultimateAxialLoad: number;
+  // Dynamic pad footing properties calculated live
+  footingWidth: number;
+  footingThickness: number;
+  footingBarSize: number;
+  footingBarSpacing: number;
+  footingRebarLabel: string;
 }
 
 const checkBeamContinuity = (beam: Beam, levelBeams: Beam[]): boolean => {
@@ -205,9 +211,10 @@ const groupLevelBeams = (levelBeams: Beam[], _allBeams: Beam[], beamsCache: Reco
 const groupLevelColumns = (
   levelColumns: Column[],
   columnsCache: Record<string, any>,
-  gridLines: GridLine[]
+  project: Project
 ): GroupedColumns[] => {
   const groupsMap = new Map<string, GroupedColumns>();
+  const gridLines = project.gridLines || [];
 
   levelColumns.forEach(c => {
     const result = columnsCache[c.id] || {};
@@ -217,9 +224,26 @@ const groupLevelColumns = (
     const barSize = result.mainBarSize || 16;
     const linkSize = result.linkSize || 8;
     const linkSpacing = result.linkSpacing || 200;
-    const isHeavy = c.width >= 300 || c.depth >= 300;
 
-    const key = `${width}_${depth}_${barCount}_${barSize}_${linkSize}_${linkSpacing}`;
+    // Run footing design live!
+    const fdnRes = designFooting(
+      c,
+      project.beams || [],
+      project.slabs || [],
+      project.gridLines || [],
+      project.materials,
+      project.columns || [],
+      project.levels || []
+    );
+
+    const fWidth = fdnRes.width || (c.customFootingWidth || 1200);
+    const fThick = fdnRes.thickness || (c.customFootingThickness || 300);
+    const fBarSize = fdnRes.barSize || (c.customFootingBarSize || 12);
+    const fBarSpacing = fdnRes.barSpacing || (c.customFootingBarSpacing || 150);
+    const fRebarLabel = `Y${fBarSize}@${fBarSpacing} B/W`;
+
+    // Grouping key includes footing parameters now so we have perfectly accurate distinct base types
+    const key = `${width}_${depth}_${barCount}_${barSize}_${linkSize}_${linkSpacing}_${fWidth}_${fThick}_${fBarSize}_${fBarSpacing}`;
 
     // Resolve structural grid labels dynamically (e.g. A1, B3)
     const gX = gridLines.find(g => g.id === c.gridXId);
@@ -244,15 +268,36 @@ const groupLevelColumns = (
         barSize,
         linkSize,
         linkSpacing,
-        baseTypeLabel: isHeavy ? "F-B" : "F-A",
-        baseSize: isHeavy ? 32 : 24,
-        baseRebar: isHeavy ? "Y16 @ 150 B/W" : "Y12 @ 150 B/W",
+        baseTypeLabel: "F-A", // Will be lettered later
+        baseSize: fWidth / 100,
+        baseRebar: fRebarLabel,
         ultimateAxialLoad: result.ultimateAxialLoad || 150.0,
+        footingWidth: fWidth,
+        footingThickness: fThick,
+        footingBarSize: fBarSize,
+        footingBarSpacing: fBarSpacing,
+        footingRebarLabel: fRebarLabel
       });
     }
   });
 
-  return Array.from(groupsMap.values());
+  // Assign letters dynamically based on sorting
+  const sortedGroups = Array.from(groupsMap.values()).sort((a, b) => {
+    // Sort by footing area first, then thickness, then column size
+    const areaA = a.footingWidth * a.footingWidth;
+    const areaB = b.footingWidth * b.footingWidth;
+    if (areaA !== areaB) return areaA - areaB;
+    return (a.width * a.depth) - (b.width * b.depth);
+  });
+
+  // Letter them A, B, C, D...
+  const letters = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"];
+  sortedGroups.forEach((g, idx) => {
+    const lLetter = letters[idx % letters.length];
+    g.baseTypeLabel = `BASE TYPE ${lLetter}`;
+  });
+
+  return sortedGroups;
 };
 
 function BeamGroupDrawing({ 
@@ -1177,7 +1222,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
       }
       
       const lvlCols = project.columns.filter(c => getColLevelId(c) === fdnLevel.id);
-      const grpCols = groupLevelColumns(lvlCols, compiledData?.columns || {}, project.gridLines);
+      const grpCols = groupLevelColumns(lvlCols, compiledData?.columns || {}, project);
       const colChunkSize = 2; // at most 2 columns per sheet to prevent any scrolling
       const colPageCount = Math.max(1, Math.ceil(grpCols.length / colChunkSize));
       
@@ -1370,7 +1415,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
 
   // Deriving groupings for layout details rendering
   const groupedBeamsOnActiveLevel = groupLevelBeams(activeLevelBeams, project.beams, compiledData?.beams || {});
-  const groupedColumnsOnActiveLevel = groupLevelColumns(activeLevelCols, compiledData?.columns || {}, project.gridLines);
+  const groupedColumnsOnActiveLevel = groupLevelColumns(activeLevelCols, compiledData?.columns || {}, project);
 
   // Active selections inside current detail sheets
   const [selectedBeamId, setSelectedBeamId] = useState<string>("");
@@ -1574,7 +1619,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
     const sheetLevelSlabs = project.slabs.filter(s => getSlabLevelId(s) === sheetLevelId);
 
     const sheetGroupedBeams = groupLevelBeams(sheetLevelBeams, project.beams, compiledData?.beams || {});
-    const sheetGroupedCols = groupLevelColumns(sheetLevelCols, compiledData?.columns || {}, project.gridLines);
+    const sheetGroupedCols = groupLevelColumns(sheetLevelCols, compiledData?.columns || {}, project);
 
     // Pagination chunking bounds for detail sheets
     const chunkIndex = targetSheet.chunkIndex ?? 0;
@@ -2442,117 +2487,256 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
             const mainRebarColor = isCad ? "#38bdf8" : "#1e1b4b";
             const groundColor = isCad ? "#a16207" : "#78350f";
             const blindingColor = isCad ? "#64748b" : "#475569";
+            const dimColor = isCad ? "#f59e0b" : "#b45309";
+            const textMuted = isCad ? "#94a3b8" : "#64748b";
 
             return (
               <div className="flex-1 flex flex-col justify-start text-left">
                 <div className="text-center mb-1">
                   <h3 className={`text-xs font-black uppercase tracking-wider ${isCad ? "text-cyan-400" : "text-blue-900"}`}>
-                    FOUNDATION PAD TYPES & TYPICAL COLUMN PIER DETAILED ELEVATION
+                    PAD FOUNDATION SCHEMATICS & COLUMN PIER REBAR DETAILS
                   </h3>
                 </div>
 
                 <div className="flex-1 grid grid-cols-12 gap-3 min-h-[290px]">
-                  
-                  {/* BASE TYPE ELEVATIONS */}
-                  <div className={`col-span-6 border ${isCad ? "border-zinc-800 bg-zinc-950/20" : "border-slate-300 bg-white shadow-md"} rounded-xl p-3 flex flex-col justify-between`}>
-                    <div className={`font-bold text-[8.5px] ${isCad ? "text-cyan-400 border-zinc-800" : "text-blue-900 border-slate-200"} font-mono border-b border-dashed pb-1.5 mb-2 tracking-wider uppercase`}>
-                      A. TYPICAL ISOLATED PAD BASES REBAR DETAIL (SCALE 1:20)
-                    </div>
+                  {columnsSlice.length > 0 ? (
+                    columnsSlice.map((g, idx) => {
+                      const fWidth = g.footingWidth || 1200;
+                      const fThick = g.footingThickness || 300;
+                      const fRebar = g.footingRebarLabel || "Y12 @ 150 B/W";
+                      
+                      const colW = g.width;
+                      const colD = g.depth;
+                      const colBars = `${g.barCount}Y${g.barSize}`;
+                      const colTies = `Y${g.linkSize} @ ${g.linkSpacing}`;
 
-                    <div className="flex-1 grid grid-cols-2 gap-2">
-                      {/* BASE TYPE A SECTION ELEVATION */}
-                      <div className={`border ${isCad ? "border-zinc-800 bg-zinc-950/30" : "border-slate-200 bg-slate-50"} rounded-lg p-2.5 flex flex-col items-center justify-center relative`}>
-                        <span className={`absolute top-1.5 left-2.5 font-mono text-[7px] ${isCad ? "text-cyan-400" : "text-blue-700"} font-bold uppercase tracking-wider`}>BASE TYPE A (LIGHT LOADS)</span>
-                        
-                        <svg width="170" height="150" viewBox="0 0 220 150" className="overflow-visible font-mono">
-                          {/* ground line indicator */}
-                          <line x1="10" y1="50" x2="210" y2="50" stroke={groundColor} strokeWidth="1.2" strokeDasharray="3,2" />
-                          <text x="15" y="44" fill={groundColor} fontSize="6.5" fontWeight="bold">G.L (GROUND LEVEL)</text>
+                      // Calculate dynamic drawing scales
+                      const drawW = Math.max(110, Math.min(180, 110 + ((fWidth - 1200) / 1200) * 60));
+                      const drawThick = Math.max(18, Math.min(42, 18 + ((fThick - 300) / 200) * 15));
+                      const colDrawW = Math.max(18, Math.min(32, 18 + ((colW - 225) / 150) * 8));
+                      const colDrawD = Math.max(18, Math.min(32, 18 + ((colD - 225) / 150) * 8));
 
-                          {/* sandcrete blinding concrete block */}
-                          <rect x="40" y="118" width="140" height="8" fill="none" stroke={blindingColor} strokeWidth="1" strokeDasharray="3,1" />
-                          <text x="110" y="124" fill={blindingColor} fontSize="6" textAnchor="middle" fontWeight="medium">50mm BLINDING CONCRETE</text>
+                      const xLeft = 160 - drawW / 2;
+                      const xRight = 160 + drawW / 2;
 
-                          {/* main concrete pad */}
-                          <path d="M 40 118 L 40 100 L 90 95 L 90 5 L 130 5 L 130 95 L 180 100 L 180 118 Z" fill="none" stroke={lineStroke} strokeWidth="1.8" />
-                          
-                          {/* bottom reinforcement grid mesh representation */}
-                          <line x1="50" y1="110" x2="170" y2="110" stroke={mainRebarColor} strokeWidth="2" strokeLinecap="round" />
-                          {/* hooks */}
-                          <line x1="50" y1="110" x2="50" y2="100" stroke={mainRebarColor} strokeWidth="2" strokeLinecap="round" />
-                          <line x1="170" y1="110" x2="170" y2="100" stroke={mainRebarColor} strokeWidth="2" strokeLinecap="round" />
+                      return (
+                        <div key={g.key} className={`col-span-6 border ${isCad ? "border-zinc-800 bg-zinc-950/20" : "border-slate-300 bg-white shadow-md"} rounded-xl p-3 flex flex-col justify-between font-mono`}>
+                          <div className={`font-bold text-[8.5px] ${isCad ? "text-cyan-400 border-zinc-800" : "text-blue-900 border-slate-200"} border-b border-dashed pb-1 mb-2 tracking-wider uppercase flex justify-between items-center`}>
+                            <span>{g.baseTypeLabel} ({g.columns.length} Nos.)</span>
+                            <span className="text-[6.5px] text-zinc-500 lowercase select-all text-right max-w-[150px] truncate">
+                              ({g.namesList})
+                            </span>
+                          </div>
 
-                          {/* dot rebar crosses */}
-                          <circle cx="65" cy="110" r="2.5" fill={linkColor} />
-                          <circle cx="85" cy="110" r="2.5" fill={linkColor} />
-                          <circle cx="105" cy="110" r="2.5" fill={linkColor} />
-                          <circle cx="125" cy="110" r="2.5" fill={linkColor} />
-                          <circle cx="145" cy="110" r="2.5" fill={linkColor} />
-                          <circle cx="155" cy="110" r="2.5" fill={linkColor} />
+                          <div className="flex-1 flex justify-center items-center p-0.5 relative">
+                            <svg width="280" height="235" viewBox="0 0 320 270" className="overflow-visible font-mono">
+                              {/* ========================================== */}
+                              {/*   1. SECTIONAL ELEVATION VIEW (Upper Half) */}
+                              {/* ========================================== */}
+                              
+                              {/* Ground Level Line */}
+                              <line x1="15" y1="35" x2="305" y2="35" stroke={groundColor} strokeWidth="1.0" strokeDasharray="3,2" />
+                              <text x="20" y="29" fill={groundColor} fontSize="5.5" fontWeight="bold">G.L (GROUND LEVEL)</text>
 
-                          {/* rebar text annotations */}
-                          <text x="110" y="138" fill={textFill} fontSize="7" textAnchor="middle" fontWeight="bold">Y12 @ 150 B/W (B1)</text>
-                          <text x="135" y="45" fill={isCad ? "#22c55e" : "#0891b2"} fontSize="6.5" fontWeight="bold">Y10 STARTER BARS</text>
-                        </svg>
-                      </div>
+                              {/* Concrete Blinding Layer (50mm) */}
+                              <rect x={xLeft - 8} y="112" width={drawW + 16} height="5" fill="none" stroke={blindingColor} strokeWidth="0.8" strokeDasharray="2,1" />
+                              <text x="160" y="116" fill={blindingColor} fontSize="5" textAnchor="middle" fontWeight="medium">50mm BLINDING CONCRETE</text>
 
-                      {/* BASE TYPE B SECTION ELEVATION (HEAVIER) */}
-                      <div className={`border ${isCad ? "border-zinc-800 bg-zinc-950/30" : "border-slate-200 bg-slate-50"} rounded-lg p-2.5 flex flex-col items-center justify-center relative`}>
-                        <span className={`absolute top-1.5 left-2.5 font-mono text-[7px] ${isCad ? "text-cyan-400" : "text-blue-700"} font-bold uppercase tracking-wider`}>BASE TYPE B (HEAVY LOADS)</span>
-                        
-                        <svg width="170" height="150" viewBox="0 0 220 150" className="overflow-visible font-mono">
-                          {/* ground line indicator */}
-                          <line x1="10" y1="50" x2="210" y2="50" stroke={groundColor} strokeWidth="1.2" strokeDasharray="3,2" />
-                          <text x="15" y="44" fill={groundColor} fontSize="6.5" fontWeight="bold">G.L (GROUND LEVEL)</text>
-                          
-                          {/* sandcrete blinding concrete block */}
-                          <rect x="30" y="118" width="160" height="8" fill="none" stroke={blindingColor} strokeWidth="1" strokeDasharray="3,1" />
-                          <text x="110" y="124" fill={blindingColor} fontSize="6" textAnchor="middle" fontWeight="medium">50mm BLINDING CONCRETE</text>
+                              {/* Sleek Concrete Sloped Pad Shape Outline */}
+                              <path 
+                                d={`M ${xLeft} 112 
+                                   L ${xLeft} ${112 - drawThick} 
+                                   L ${160 - colDrawW / 2 - 8} ${112 - drawThick - 4} 
+                                   L ${160 - colDrawW / 2} 10 
+                                   L ${160 + colDrawW / 2} 10 
+                                   L ${160 + colDrawW / 2 + 8} ${112 - drawThick - 4} 
+                                   L ${xRight} ${112 - drawThick} 
+                                   L ${xRight} 112 Z`} 
+                                fill="none" 
+                                stroke={lineStroke} 
+                                strokeWidth="1.4" 
+                              />
 
-                          {/* thicker concrete pad */}
-                          <path d="M 30 118 L 30 95 L 85 90 L 85 5 L 135 5 L 135 90 L 190 95 L 190 118 Z" fill="none" stroke={lineStroke} strokeWidth="2.2" />
-                          
-                          {/* bottom reinforcement grid mesh representation */}
-                          <line x1="40" y1="110" x2="180" y2="110" stroke={mainRebarColor} strokeWidth="2.5" strokeLinecap="round" />
-                          {/* hooks */}
-                          <line x1="40" y1="110" x2="40" y2="95" stroke={mainRebarColor} strokeWidth="2.5" strokeLinecap="round" />
-                          <line x1="180" y1="110" x2="180" y2="95" stroke={mainRebarColor} strokeWidth="2.5" strokeLinecap="round" />
+                              {/* bottom main reinforcement bar mesh */}
+                              <line x1={xLeft + 5} y1="108" x2={xRight - 5} y2="108" stroke={mainRebarColor} strokeWidth="1.8" strokeLinecap="round" />
+                              {/* bottom main reinforcement end hooks (bending up) */}
+                              <line x1={xLeft + 5} y1="108" x2={xLeft + 5} y2="100" stroke={mainRebarColor} strokeWidth="1.8" strokeLinecap="round" />
+                              <line x1={xRight - 5} y1="108" x2={xRight - 5} y2="100" stroke={mainRebarColor} strokeWidth="1.8" strokeLinecap="round" />
 
-                          {/* dot rebar crosses */}
-                          <circle cx="55" cy="110" r="3" fill={linkColor} />
-                          <circle cx="75" cy="110" r="3" fill={linkColor} />
-                          <circle cx="95" cy="110" r="3" fill={linkColor} />
-                          <circle cx="115" cy="110" r="3" fill={linkColor} />
-                          <circle cx="135" cy="110" r="3" fill={linkColor} />
-                          <circle cx="155" cy="110" r="3" fill={linkColor} />
-                          <circle cx="165" cy="110" r="3" fill={linkColor} />
+                              {/* transverse rebar mesh representation (dots spaced) */}
+                              {Array.from({ length: 7 }).map((_, rIdx) => {
+                                const dotX = xLeft + 10 + (rIdx * (drawW - 20)) / 6;
+                                return <circle key={`dot-${rIdx}`} cx={dotX} cy="108" r="1.8" fill={linkColor} />;
+                              })}
 
-                          <text x="110" y="138" fill={textFill} fontSize="7" textAnchor="middle" fontWeight="bold">Y16 @ 150 B/W (B2)</text>
-                          <text x="140" y="45" fill={isCad ? "#22c55e" : "#0891b2"} fontSize="6.5" fontWeight="bold">Y12 STARTER LINKS</text>
-                        </svg>
-                      </div>
-                    </div>
-                  </div>
+                              {/* Column Starter Reinforcement Bars with vertical hooks turning horizontal onto the bottom mesh */}
+                              <line x1={160 - colDrawW / 2 + 4} y1="10" x2={160 - colDrawW / 2 + 4} y2="108" stroke={mainRebarColor} strokeWidth="1.5" />
+                              <line x1={160 - colDrawW / 2 + 4} y1="108" x2={160 - colDrawW / 2 + 18} y2="108" stroke={mainRebarColor} strokeWidth="1.5" strokeLinecap="round" />
 
-                  {/* COLUMN CROSS SECTIONS SCHEDULE */}
-                  <div className={`col-span-6 border ${isCad ? "border-zinc-800 bg-zinc-950/20" : "border-slate-300 bg-white shadow-md"} rounded-xl p-3 flex flex-col justify-between`}>
-                    <div className={`font-bold text-[8.5px] ${isCad ? "text-cyan-400 border-zinc-800" : "text-blue-900 border-slate-200"} font-mono border-b border-dashed pb-1.5 mb-2 tracking-wider uppercase flex justify-between`}>
-                      <span>B. COLUMN PIERS SCHEDULE (CROSS SECTIONS)</span>
-                      <span className={`text-[7px] ${isCad ? "text-emerald-400" : "text-emerald-600"} font-normal`}>SPECIFICATIONS PRINTED LIVE</span>
-                    </div>
+                              <line x1={160 + colDrawW / 2 - 4} y1="10" x2={160 + colDrawW / 2 - 4} y2="108" stroke={mainRebarColor} strokeWidth="1.5" />
+                              <line x1={160 + colDrawW / 2 - 4} y1="108" x2={160 + colDrawW / 2 - 18} y2="108" stroke={mainRebarColor} strokeWidth="1.5" strokeLinecap="round" />
 
-                    <div className="flex-1 grid grid-cols-2 gap-2 overflow-y-auto max-h-[195px] pr-0.5">
-                      {columnsSlice.length > 0 ? (
-                        columnsSlice.map(g => (
-                          <ColumnGroupDrawing key={g.key} colGroup={g} isCad={isCad} structuralLineColor={lineStroke} />
-                        ))
-                      ) : (
-                        <div className="col-span-2 flex items-center justify-center p-4 border border-dashed border-zinc-800 rounded">
-                          <span className="text-zinc-500 font-mono text-[9px]">No foundation columns detected</span>
+                              {/* column starter rebar links (horizontal ties) */}
+                              <line x1={160 - colDrawW / 2} y1="22" x2={160 + colDrawW / 2} y2="22" stroke={linkColor} strokeWidth="0.8" />
+                              <line x1={160 - colDrawW / 2} y1="36" x2={160 + colDrawW / 2} y2="36" stroke={linkColor} strokeWidth="0.8" />
+                              <line x1={160 - colDrawW / 2} y1="52" x2={160 + colDrawW / 2} y2="52" stroke={linkColor} strokeWidth="0.8" />
+                              <line x1={160 - colDrawW / 2} y1="72" x2={160 + colDrawW / 2} y2="72" stroke={linkColor} strokeWidth="0.8" />
+                              <line x1={160 - colDrawW / 2} y1="92" x2={160 + colDrawW / 2} y2="92" stroke={linkColor} strokeWidth="0.8" />
+
+                              {/* SECTION LABEL */}
+                              <text x="160" y="125" fill={textFill} fontSize="6" textAnchor="middle" fontWeight="bold" letterSpacing="0.5">SECTION {g.baseTypeLabel.replace("BASE TYPE ", "")}-{g.baseTypeLabel.replace("BASE TYPE ", "")}</text>
+                              
+                              {/* dimensioning for Thickness */}
+                              <line x1={xRight + 6} y1="112" x2={xRight + 12} y2="112" stroke={textMuted} strokeWidth="0.5" />
+                              <line x1={xRight + 6} y1={112 - drawThick} x2={xRight + 12} y2={112 - drawThick} stroke={textMuted} strokeWidth="0.5" />
+                              <line x1={xRight + 10} y1="112" x2={xRight + 10} y2={112 - drawThick} stroke={dimColor} strokeWidth="0.6" />
+                              <path d={`M ${xRight + 10} 112 l -2 -3 M ${xRight + 10} 112 l 2 -3 M ${xRight + 10} ${112 - drawThick} l -2 3 M ${xRight + 10} ${112 - drawThick} l 2 3`} stroke={dimColor} strokeWidth="0.6" />
+                              <text x={xRight + 14} y={112 - drawThick / 2 + 2} fill={dimColor} fontSize="5" fontWeight="bold">{fThick}</text>
+
+                              {/* dimensioning for Column width */}
+                              <line x1={160 - colDrawW / 2} y1="5" x2={160 + colDrawW / 2} y2="5" stroke={dimColor} strokeWidth="0.5" />
+                              <path d={`M ${160 - colDrawW / 2} 5 l 3 -2 M ${160 - colDrawW / 2} 5 l 3 2 M ${160 + colDrawW / 2} 5 l -3 -2 M ${160 + colDrawW / 2} 5 l -3 2`} stroke={dimColor} strokeWidth="0.5" />
+                              <text x="160" y="3" fill={dimColor} fontSize="4.5" textAnchor="middle">{colW}</text>
+
+                              {/* rebar pointing leader in Section views */}
+                              <path d={`M ${xLeft + 25} 108 L ${xLeft + 10} 95 L ${xLeft + 1} 95`} fill="none" stroke={dimColor} strokeWidth="0.5" />
+                              <circle cx={xLeft + 25} cy="108" r="1.2" fill={dimColor} />
+                              <text x={xLeft} y="92" fill={dimColor} fontSize="5" fontWeight="bold">{fRebar} (B/W)</text>
+
+
+                              {/* ========================================== */}
+                              {/*   2. PAD FOOTING PLAN VIEW (Lower Half)     */}
+                              {/* ========================================== */}
+                              
+                              {/* Footing Outline Square */}
+                              <rect x={160 - drawW / 2} y={200 - drawW / 2} width={drawW} height={drawW} fill="none" stroke={lineStroke} strokeWidth="1.2" />
+
+                              {/* Red center axis dash-dot lines */}
+                              <line x1="80" y1="200" x2="240" y2="200" stroke="#f43f5e" strokeWidth="0.4" strokeDasharray="6,1,2,1" />
+                              <line x1="160" y1="120" x2="160" y2="280" stroke="#f43f5e" strokeWidth="0.4" strokeDasharray="6,1,2,1" strokeDashoffset="2" />
+
+                              {/* dynamic Column Pier outline centered in plan */}
+                              <rect x={160 - colDrawW / 2} y={200 - colDrawD / 2} width={colDrawW} height={colDrawD} fill="none" stroke={lineStroke} strokeWidth="1.3" />
+                              
+                              {/* column starter bars positions (4 dots in corners of column pier in plan view) */}
+                              <circle cx={160 - colDrawW / 2 + 2} cy={200 - colDrawD / 2 + 2} r="1.3" fill={mainRebarColor} />
+                              <circle cx={160 + colDrawW / 2 - 2} cy={200 - colDrawD / 2 + 2} r="1.3" fill={mainRebarColor} />
+                              <circle cx={160 - colDrawW / 2 + 2} cy={200 + colDrawD / 2 - 2} r="1.3" fill={mainRebarColor} />
+                              <circle cx={160 + colDrawW / 2 - 2} cy={200 + colDrawD / 2 - 2} r="1.3" fill={mainRebarColor} />
+
+                              {/* reinforcement gridwires inside plan */}
+                              {Array.from({ length: 5 }).map((_, wIdx) => {
+                                const offset = -drawW / 2 + 6 + (wIdx * (drawW - 12)) / 4;
+                                // horizontal grid steel lines with right-angle bent cover hooks on left/right ends
+                                const hY = 200 + offset;
+                                const leftX = 160 - drawW / 2 + 6;
+                                const rightX = 160 + drawW / 2 - 6;
+
+                                return (
+                                  <g key={`mesh-h-${wIdx}`}>
+                                    <line x1={leftX} y1={hY} x2={rightX} y2={hY} stroke={linkColor} strokeWidth="0.7" />
+                                    {/* wire hook representations */}
+                                    <line x1={leftX} y1={hY} x2={leftX} y2={hY - 4} stroke={linkColor} strokeWidth="0.7" />
+                                    <line x1={rightX} y1={hY} x2={rightX} y2={hY + 4} stroke={linkColor} strokeWidth="0.7" />
+                                  </g>
+                                );
+                              })}
+
+                              {Array.from({ length: 5 }).map((_, wIdx) => {
+                                const offset = -drawW / 2 + 6 + (wIdx * (drawW - 12)) / 4;
+                                // vertical grid steel lines
+                                const vX = 160 + offset;
+                                const topY = 200 - drawW / 2 + 6;
+                                const btmY = 200 + drawW / 2 - 6;
+
+                                return (
+                                  <g key={`mesh-v-${wIdx}`}>
+                                    <line x1={vX} y1={topY} x2={vX} y2={btmY} stroke={linkColor} strokeWidth="0.7" />
+                                    {/* vertical wire hooks */}
+                                    <line x1={vX} y1={topY} x2={vX + 4} y2={topY} stroke={linkColor} strokeWidth="0.7" />
+                                    <line x1={vX} y1={btmY} x2={vX - 4} y2={btmY} stroke={linkColor} strokeWidth="0.7" />
+                                  </g>
+                                );
+                              })}
+
+                              {/* PLAN VIEW LABEL */}
+                              <text x="160" y={200 + drawW / 2 + 10} fill={textFill} fontSize="6" textAnchor="middle" fontWeight="bold">PLAN VIEW</text>
+
+                              {/* Pointer leader to bottom mesh in plan */}
+                              <path d={`M ${160 - drawW / 2 + 15} ${200 - drawW / 4} L ${160 - drawW / 2 - 12} ${200 - drawW / 4} L ${160 - drawW / 2 - 25} ${200 - drawW / 4}`} fill="none" stroke={dimColor} strokeWidth="0.5" />
+                              <circle cx={160 - drawW / 2 + 15} cy={200 - drawW / 4} r="1.2" fill={dimColor} />
+                              <text x={160 - drawW / 2 - 28} y={200 - drawW / 4 + 1.5} fill={dimColor} fontSize="4.8" textAnchor="end" fontWeight="bold">{fRebar} (B1)</text>
+
+                              {/* Pointer leader to transverse mesh in plan */}
+                              <path d={`M ${160 + drawW / 4} ${200 + drawW / 2 - 15} M ${160 + drawW / 4 - 5} ${200 + drawW / 2 - 15} L ${160 + drawW / 4 + 10} ${200 + drawW / 2 - 2} L ${160 + drawW / 4 + 30} ${200 + drawW / 2 - 2}`} fill="none" stroke={dimColor} strokeWidth="0.5" />
+                              <circle cx={160 + drawW / 4 - 5} cy={200 + drawW / 2 - 15} r="1.2" fill={dimColor} />
+                              <text x={160 + drawW / 4 + 33} y={200 + drawW / 2 - 0.5} fill={dimColor} fontSize="4.8" textAnchor="start" fontWeight="bold">{fRebar} (B2)</text>
+
+                              {/* Dimension lines for Plan view (X-axis) */}
+                              <line x1={160 - drawW / 2} y1={200 + drawW / 2 + 14} x2={160 + drawW / 2} y2={200 + drawW / 2 + 14} stroke={dimColor} strokeWidth="0.6" />
+                              <path d={`M ${160 - drawW / 2} ${200 + drawW / 2 + 14} l 3 -2 M ${160 - drawW / 2} ${200 + drawW / 2 + 14} l 3 2 M ${160 + drawW / 2} ${200 + drawW / 2 + 14} l -3 -2 M ${160 + drawW / 2} ${200 + drawW / 2 + 14} l -3 2`} stroke={dimColor} strokeWidth="0.6" />
+                              <text x="160" y={200 + drawW / 2 + 19} fill={dimColor} fontSize="5" textAnchor="middle" fontWeight="bold">{fWidth} mm</text>
+
+                              {/* Dimension lines for Plan view (Y-axis) */}
+                              <line x1={160 - drawW / 2 - 14} y1={200 - drawW / 2} x2={160 - drawW / 2 - 14} y2={200 + drawW / 2} stroke={dimColor} strokeWidth="0.6" />
+                              <path d={`M ${160 - drawW / 2 - 14} ${200 - drawW / 2} l -2 3 M ${160 - drawW / 2 - 14} ${200 - drawW / 2} l 2 3 M ${160 - drawW / 2 - 14} ${200 + drawW / 2} l -2 -3 M ${160 - drawW / 2 - 14} ${200 + drawW / 2} l 2 -3`} stroke={dimColor} strokeWidth="0.6" />
+                              <text x={160 - drawW / 2 - 19} y="200" fill={dimColor} fontSize="5" textAnchor="middle" fontWeight="bold" transform={`rotate(-90, ${160 - drawW / 2 - 19}, 200)`}>{fWidth} mm</text>
+                            </svg>
+                          </div>
+
+                          {/* Member Specification Summary Badges */}
+                          <div className={`mt-2 border-t ${isCad ? "border-zinc-800" : "border-slate-200"} pt-1.5 space-y-1 text-[6.5px] leading-tight text-zinc-500`}>
+                            <div className="flex justify-between items-center">
+                              <span>Pad Footing Size:</span>
+                              <strong className={`${isCad ? "text-cyan-400" : "text-sky-700"} font-bold`}>{fWidth}x{fWidth}x{fThick} mm</strong>
+                            </div>
+                            <div className="flex justify-between items-center">
+                              <span>Footing Steel Mesh:</span>
+                              <strong className={`${isCad ? "text-emerald-400" : "text-emerald-700"} font-bold`}>{fRebar} (Deformed Grade 500)</strong>
+                            </div>
+                            <div className="flex justify-between items-center">
+                              <span>Starter Pier Column:</span>
+                              <strong className={`${isCad ? "text-amber-400" : "text-amber-700"} font-bold`}>{colW}x{colD} mm ({colBars} | links {colTies})</strong>
+                            </div>
+                          </div>
                         </div>
-                      )}
+                      );
+                    })
+                  ) : (
+                    <div className="col-span-12 flex items-center justify-center p-4 border border-dashed border-zinc-800 rounded">
+                      <span className="text-zinc-500 font-mono text-[9px]">No pad footing columns detected</span>
                     </div>
-                  </div>
+                  )}
+
+                  {/* Dynamic construction notes added to occupy the right-hand column if only 1 item in slice to maintain visual balance */}
+                  {columnsSlice.length === 1 && (
+                    <div className={`col-span-6 border ${isCad ? "border-zinc-800 bg-zinc-950/25" : "border-slate-300 bg-slate-50/50"} rounded-xl p-3 flex flex-col justify-between font-mono text-left`}>
+                      <div className={`font-bold text-[8.5px] ${isCad ? "text-cyan-400 border-zinc-800" : "text-blue-900 border-slate-200"} border-b border-dashed pb-1 mb-2 tracking-wider uppercase`}>
+                        C. STANDARD FOUNDATION DRAFTING & CONSTRUCTION SPECIFICATIONS
+                      </div>
+
+                      <div className="flex-1 space-y-2 text-[7px] leading-snug text-zinc-400/90 pr-1 py-1 overflow-y-auto">
+                        <p className={isCad ? "text-slate-300" : "text-slate-700"}>
+                          The following structural notes govern all aspects of the pad footing execution:
+                        </p>
+                        <ul className="list-decimal pl-4.5 space-y-1.5 font-sans leading-relaxed text-[6.5px]">
+                          <li>All dimensions are in <strong>millimeters (mm)</strong> unless otherwise specified on typical sheets.</li>
+                          <li>Concrete structural grade shall be <strong>Grade Gen-3 / C30</strong> (28-day cylinder strength of 30 N/mm²).</li>
+                          <li>Steel rebar reinforcement shall be high-yield deformed bars conforming to standard <strong>Grade 500 (Type 2)</strong>.</li>
+                          <li>Minimum concrete protection clean cover to all reinforcement in pad base foundations must be <strong>50mm</strong> deep.</li>
+                          <li>A clean binding concrete layer of exactly <strong>50mm</strong> thickness shall be laid prior to base concrete casting.</li>
+                          <li>Thoroughly compact the bottom soil sub-grade to at least <strong>95% MDD</strong> before pouring reinforcement binders.</li>
+                          <li>The overlap splicing length of vertical column starter bar projections shall be at least <strong>45 * Bar Diameter</strong>.</li>
+                          <li>Any ground water must be fully pumped out of trench excavation pits before pouring concrete pad footings.</li>
+                        </ul>
+                        
+                        <div className={`mt-2 border-t ${isCad ? "border-zinc-800" : "border-slate-200"} pt-1 flex justify-between text-[6px] text-zinc-500`}>
+                          <span>DRAFTED BY: BS 8110 ENGINE</span>
+                          <span>DATE: {new Date().toLocaleDateString()}</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                 </div>
               </div>
