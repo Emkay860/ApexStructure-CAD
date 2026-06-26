@@ -23,8 +23,306 @@ import {
   ChevronDown, 
   HelpCircle,
   FileCode,
-  Sparkles
+  Sparkles,
+  Loader2
 } from "lucide-react";
+
+const splitBeamsBySupports = (beams: Beam[], columns: Column[], grids: GridLine[]): Beam[] => {
+  const getCoord = (gridId: string) => grids.find(g => g.id === gridId)?.coord ?? 0;
+  const resultBeams: Beam[] = [];
+
+  const columnIntersections = new Set<string>();
+  columns.forEach(c => {
+    columnIntersections.add(`${c.gridXId}_${c.gridYId}`);
+  });
+
+  const beamEndpoints = new Set<string>();
+  beams.forEach(b => {
+    beamEndpoints.add(`${b.startGridXId}_${b.startGridYId}`);
+    beamEndpoints.add(`${b.endGridXId}_${b.endGridYId}`);
+  });
+
+  beams.forEach((beam, bIdx) => {
+    const isH = beam.startGridYId === beam.endGridYId;
+    const isV = beam.startGridXId === beam.endGridXId;
+
+    if (isH) {
+      const yId = beam.startGridYId;
+      const sXCoord = getCoord(beam.startGridXId);
+      const eXCoord = getCoord(beam.endGridXId);
+      const minX = Math.min(sXCoord, eXCoord);
+      const maxX = Math.max(sXCoord, eXCoord);
+
+      const xGrids = grids.filter(g => g.axis === "X");
+      const intermediateXGrids = xGrids.filter(g => {
+        const coord = g.coord;
+        if (coord <= minX + 0.05 || coord >= maxX - 0.05) return false;
+        const key = `${g.id}_${yId}`;
+        return columnIntersections.has(key) || beamEndpoints.has(key);
+      });
+
+      if (intermediateXGrids.length > 0) {
+        const startX = sXCoord;
+        const sortedGrids = [...intermediateXGrids].sort((a, b) => {
+          const distA = Math.abs(a.coord - startX);
+          const distB = Math.abs(b.coord - startX);
+          return distA - distB;
+        });
+
+        let currentStartXId = beam.startGridXId;
+        sortedGrids.forEach((midGrid, segmentIdx) => {
+          const length = Math.abs(getCoord(midGrid.id) - getCoord(currentStartXId));
+          resultBeams.push({
+            ...beam,
+            id: `${beam.id}_split_${segmentIdx}_${Date.now()}`,
+            name: `${beam.name}.${segmentIdx + 1}`,
+            startGridXId: currentStartXId,
+            endGridXId: midGrid.id,
+            spanLength: length > 0.1 ? length : 0.5
+          });
+          currentStartXId = midGrid.id;
+        });
+
+        const finalLength = Math.abs(getCoord(beam.endGridXId) - getCoord(currentStartXId));
+        resultBeams.push({
+          ...beam,
+          id: `${beam.id}_split_final_${Date.now()}`,
+          name: `${beam.name}.${sortedGrids.length + 1}`,
+          startGridXId: currentStartXId,
+          endGridXId: beam.endGridXId,
+          spanLength: finalLength > 0.1 ? finalLength : 0.5
+        });
+      } else {
+        resultBeams.push(beam);
+      }
+    } else if (isV) {
+      const xId = beam.startGridXId;
+      const sYCoord = getCoord(beam.startGridYId);
+      const eYCoord = getCoord(beam.endGridYId);
+      const minY = Math.min(sYCoord, eYCoord);
+      const maxY = Math.max(sYCoord, eYCoord);
+
+      const yGrids = grids.filter(g => g.axis === "Y");
+      const intermediateYGrids = yGrids.filter(g => {
+        const coord = g.coord;
+        if (coord <= minY + 0.05 || coord >= maxY - 0.05) return false;
+        const key = `${xId}_${g.id}`;
+        return columnIntersections.has(key) || beamEndpoints.has(key);
+      });
+
+      if (intermediateYGrids.length > 0) {
+        const startY = sYCoord;
+        const sortedGrids = [...intermediateYGrids].sort((a, b) => {
+          const distA = Math.abs(a.coord - startY);
+          const distB = Math.abs(b.coord - startY);
+          return distA - distB;
+        });
+
+        let currentStartYId = beam.startGridYId;
+        sortedGrids.forEach((midGrid, segmentIdx) => {
+          const length = Math.abs(getCoord(midGrid.id) - getCoord(currentStartYId));
+          resultBeams.push({
+            ...beam,
+            id: `${beam.id}_split_${segmentIdx}_${Date.now()}`,
+            name: `${beam.name}.${segmentIdx + 1}`,
+            startGridYId: currentStartYId,
+            endGridYId: midGrid.id,
+            spanLength: length > 0.1 ? length : 0.5
+          });
+          currentStartYId = midGrid.id;
+        });
+
+        const finalLength = Math.abs(getCoord(beam.endGridYId) - getCoord(currentStartYId));
+        resultBeams.push({
+          ...beam,
+          id: `${beam.id}_split_final_${Date.now()}`,
+          name: `${beam.name}.${sortedGrids.length + 1}`,
+          startGridYId: currentStartYId,
+          endGridYId: beam.endGridYId,
+          spanLength: finalLength > 0.1 ? finalLength : 0.5
+        });
+      } else {
+        resultBeams.push(beam);
+      }
+    } else {
+      resultBeams.push(beam);
+    }
+  });
+
+  return resultBeams;
+};
+
+const deduplicateBeams = (beams: Beam[], grids: GridLine[]): Beam[] => {
+  const getCoord = (gridId: string) => grids.find(g => g.id === gridId)?.coord ?? 0;
+  
+  // Sort beams by length descending so we keep the longest spans and remove smaller contained segments
+  const sortedBeams = [...beams].map(b => {
+    const sX = getCoord(b.startGridXId);
+    const sY = getCoord(b.startGridYId);
+    const eX = getCoord(b.endGridXId);
+    const eY = getCoord(b.endGridYId);
+    const length = Math.sqrt(Math.pow(eX - sX, 2) + Math.pow(eY - sY, 2));
+    return { beam: b, sX, sY, eX, eY, length };
+  }).sort((a, b) => b.length - a.length);
+
+  const cleanBeams: typeof sortedBeams = [];
+
+  sortedBeams.forEach(item => {
+    const b1 = item.beam;
+    const isH1 = b1.startGridYId === b1.endGridYId;
+    const isV1 = b1.startGridXId === b1.endGridXId;
+    
+    const minX1 = Math.min(item.sX, item.eX);
+    const maxX1 = Math.max(item.sX, item.eX);
+    const minY1 = Math.min(item.sY, item.eY);
+    const maxY1 = Math.max(item.sY, item.eY);
+
+    // Check if this beam is an exact duplicate or fully contained inside an already added longer beam
+    const isRedundant = cleanBeams.some(existing => {
+      const b2 = existing.beam;
+      const isH2 = b2.startGridYId === b2.endGridYId;
+      const isV2 = b2.startGridXId === b2.endGridXId;
+
+      const minX2 = Math.min(existing.sX, existing.eX);
+      const maxX2 = Math.max(existing.sX, existing.eX);
+      const minY2 = Math.min(existing.sY, existing.eY);
+      const maxY2 = Math.max(existing.sY, existing.eY);
+
+      // Exact duplicate grid endpoints
+      const isExact = 
+        (b1.startGridXId === b2.startGridXId && b1.startGridYId === b2.startGridYId && b1.endGridXId === b2.endGridXId && b1.endGridYId === b2.endGridYId) ||
+        (b1.startGridXId === b2.endGridXId && b1.startGridYId === b2.endGridYId && b1.endGridXId === b2.startGridXId && b1.endGridYId === b2.startGridYId);
+
+      if (isExact) return true;
+
+      // Fully contained inside a longer horizontal beam
+      if (isH1 && isH2 && b1.startGridYId === b2.startGridYId) {
+        if (minX1 >= minX2 - 0.05 && maxX1 <= maxX2 + 0.05) {
+          return true;
+        }
+      }
+
+      // Fully contained inside a longer vertical beam
+      if (isV1 && isV2 && b1.startGridXId === b2.startGridXId) {
+        if (minY1 >= minY2 - 0.05 && maxY1 <= maxY2 + 0.05) {
+          return true;
+        }
+      }
+
+      return false;
+    });
+
+    if (!isRedundant) {
+      cleanBeams.push(item);
+    }
+  });
+
+  return cleanBeams.map(item => item.beam);
+};
+
+const findDxfOverlaps = (beams: Beam[], columns: Column[], grids: GridLine[]) => {
+  const overlaps: { id: string; type: 'BEAM' | 'COLUMN'; title: string; desc: string; ids: string[] }[] = [];
+
+  const getCoord = (gridId: string) => grids.find(g => g.id === gridId)?.coord ?? 0;
+  const getLabelX = (gridId: string) => grids.find(g => g.id === gridId)?.label ?? "";
+  const getLabelY = (gridId: string) => grids.find(g => g.id === gridId)?.label ?? "";
+
+  // Column duplicates
+  const colMap = new Map<string, Column[]>();
+  columns.forEach(col => {
+    const key = `${col.gridXId}_${col.gridYId}`;
+    if (!colMap.has(key)) colMap.set(key, []);
+    colMap.get(key)!.push(col);
+  });
+
+  colMap.forEach((cols, key) => {
+    if (cols.length > 1) {
+      const labelX = getLabelX(cols[0].gridXId);
+      const labelY = getLabelY(cols[0].gridYId);
+      overlaps.push({
+        id: `col_overlap_${key}`,
+        type: 'COLUMN',
+        title: `Overlapping Column at ${labelX}-${labelY}`,
+        desc: `Found ${cols.length} duplicate column points mapped to the exact same grid intersection (${labelX}, ${labelY}).`,
+        ids: cols.map(c => c.id)
+      });
+    }
+  });
+
+  // Beam overlaps (Collinear or exact duplicates)
+  for (let i = 0; i < beams.length; i++) {
+    const b1 = beams[i];
+    const sX1 = getCoord(b1.startGridXId);
+    const sY1 = getCoord(b1.startGridYId);
+    const eX1 = getCoord(b1.endGridXId);
+    const eY1 = getCoord(b1.endGridYId);
+
+    const isH1 = b1.startGridYId === b1.endGridYId;
+    const isV1 = b1.startGridXId === b1.endGridXId;
+
+    const minX1 = Math.min(sX1, eX1);
+    const maxX1 = Math.max(sX1, eX1);
+    const minY1 = Math.min(sY1, eY1);
+    const maxY1 = Math.max(sY1, eY1);
+
+    for (let j = i + 1; j < beams.length; j++) {
+      const b2 = beams[j];
+      const sX2 = getCoord(b2.startGridXId);
+      const sY2 = getCoord(b2.startGridYId);
+      const eX2 = getCoord(b2.endGridXId);
+      const eY2 = getCoord(b2.endGridYId);
+
+      const isH2 = b2.startGridYId === b2.endGridYId;
+      const isV2 = b2.startGridXId === b2.endGridXId;
+
+      const minX2 = Math.min(sX2, eX2);
+      const maxX2 = Math.max(sX2, eX2);
+      const minY2 = Math.min(sY2, eY2);
+      const maxY2 = Math.max(sY2, eY2);
+
+      let overlapsDetected = false;
+      let reason = "";
+
+      // Exact duplication check (same grid nodes)
+      const isExactDuplicate = 
+        (b1.startGridXId === b2.startGridXId && b1.startGridYId === b2.startGridYId && b1.endGridXId === b2.endGridXId && b1.endGridYId === b2.endGridYId) ||
+        (b1.startGridXId === b2.endGridXId && b1.startGridYId === b2.endGridYId && b1.endGridXId === b2.startGridXId && b1.endGridYId === b2.startGridYId);
+
+      if (isExactDuplicate) {
+        overlapsDetected = true;
+        reason = "Exact duplicate path on grid intersections";
+      } else if (isH1 && isH2 && b1.startGridYId === b2.startGridYId) {
+        // Horizontal collinear overlap
+        const startOverlap = Math.max(minX1, minX2);
+        const endOverlap = Math.min(maxX1, maxX2);
+        if (startOverlap < endOverlap - 0.1) {
+          overlapsDetected = true;
+          reason = `Horizontal collinear overlap along gridline ${getLabelY(b1.startGridYId)}`;
+        }
+      } else if (isV1 && isV2 && b1.startGridXId === b2.startGridXId) {
+        // Vertical collinear overlap
+        const startOverlap = Math.max(minY1, minY2);
+        const endOverlap = Math.min(maxY1, maxY2);
+        if (startOverlap < endOverlap - 0.1) {
+          overlapsDetected = true;
+          reason = `Vertical collinear overlap along gridline ${getLabelX(b1.startGridXId)}`;
+        }
+      }
+
+      if (overlapsDetected) {
+        overlaps.push({
+          id: `beam_overlap_${b1.id}_${b2.id}`,
+          type: 'BEAM',
+          title: `Overlapping Beam Span: ${b1.name} & ${b2.name}`,
+          desc: `Reason: ${reason}. These two structural beams cross paths, which creates redundant overlapping loads.`,
+          ids: [b1.id, b2.id]
+        });
+      }
+    }
+  }
+
+  return overlaps;
+};
 
 interface CADCanvasProps {
   project: Project;
@@ -117,6 +415,174 @@ export default function CADCanvas({
   const [dxfOutputFeed, setDxfOutputFeed] = useState<string>("");
   const [dxfImportScale, setDxfImportScale] = useState<number>(0.001); // Millimeter default (1mm = 0.001m)
   const [navigatorShowCurrentFloorOnly, setNavigatorShowCurrentFloorOnly] = useState<boolean>(true);
+
+  // Interactive DXF Layer Verification states
+  const [rawDxfColumns, setRawDxfColumns] = useState<{ x: number; y: number; layer: string }[]>([]);
+  const [rawDxfLines, setRawDxfLines] = useState<{ x1: number; y1: number; x2: number; y2: number; layer: string }[]>([]);
+  const [detectedLayers, setDetectedLayers] = useState<string[]>([]);
+  const [selectedColumnLayers, setSelectedColumnLayers] = useState<string[]>([]);
+  const [selectedBeamLayers, setSelectedBeamLayers] = useState<string[]>([]);
+  const [selectedGridLayers, setSelectedGridLayers] = useState<string[]>([]);
+  const [isVerifyingLayers, setIsVerifyingLayers] = useState<boolean>(false);
+  const [autoDeduplicate, setAutoDeduplicate] = useState<boolean>(true);
+  const [importColumnsOption, setImportColumnsOption] = useState<boolean>(true);
+  const [importBeamsOption, setImportBeamsOption] = useState<boolean>(true);
+  const [importGridsOption, setImportGridsOption] = useState<boolean>(true);
+  
+  // DXF Parsing progress states
+  const [isParsingDxf, setIsParsingDxf] = useState<boolean>(false);
+  const [dxfParseProgress, setDxfParseProgress] = useState<number>(0);
+
+  const overlapStats = React.useMemo(() => {
+    if (!isVerifyingLayers || (selectedColumnLayers.length === 0 && selectedBeamLayers.length === 0)) {
+      return { columnOverlaps: 0, beamOverlaps: 0, collinearOverlaps: 0, total: 0 };
+    }
+    
+    // Dry-run alignment logic
+    try {
+      const filteredCols = rawDxfColumns.filter(c => selectedColumnLayers.includes(c.layer));
+      const filteredBeams = rawDxfLines.filter(l => selectedBeamLayers.includes(l.layer));
+
+      const gridSourceCols = rawDxfColumns.filter(c => 
+        selectedColumnLayers.includes(c.layer) || selectedGridLayers.includes(c.layer)
+      );
+      const gridSourceBeams = rawDxfLines.filter(l => 
+        selectedBeamLayers.includes(l.layer) || selectedGridLayers.includes(l.layer)
+      );
+
+      const allX = Array.from(new Set([
+        ...gridSourceCols.map(c => Math.round(c.x * 20) / 20),
+        ...gridSourceBeams.map(l => Math.round(l.x1 * 20) / 20),
+        ...gridSourceBeams.map(l => Math.round(l.x2 * 20) / 20)
+      ])).sort((a,b) => a - b);
+
+      const allY = Array.from(new Set([
+        ...gridSourceCols.map(c => Math.round(c.y * 20) / 20),
+        ...gridSourceBeams.map(l => Math.round(l.y1 * 20) / 20),
+        ...gridSourceBeams.map(l => Math.round(l.y2 * 20) / 20)
+      ])).sort((a,b) => a - b);
+
+      const filteredX: number[] = [];
+      allX.forEach(x => {
+        if (!filteredX.some(existing => Math.abs(existing - x) < 0.6)) {
+          filteredX.push(x);
+        }
+      });
+      const filteredY: number[] = [];
+      allY.forEach(y => {
+        if (!filteredY.some(existing => Math.abs(existing - y) < 0.6)) {
+          filteredY.push(y);
+        }
+      });
+
+      const tempGrids = [
+        ...filteredX.map((x, idx) => ({ id: `x_${idx}`, axis: "X" as const, coord: x })),
+        ...filteredY.map((y, idx) => ({ id: `y_${idx}`, axis: "Y" as const, coord: y }))
+      ];
+
+      // Columns alignment
+      const colIntersections = new Set<string>();
+      let colOverlaps = 0;
+      filteredCols.forEach(col => {
+        if (tempGrids.length === 0) return;
+        const bestX = tempGrids.filter(g => g.axis === "X").reduce((prev, curr) => 
+          Math.abs(curr.coord - col.x) < Math.abs(prev.coord - col.x) ? curr : prev, tempGrids[0]
+        );
+        const bestY = tempGrids.filter(g => g.axis === "Y").reduce((prev, curr) => 
+          Math.abs(curr.coord - col.y) < Math.abs(prev.coord - col.y) ? curr : prev, tempGrids[0]
+        );
+        const key = `${bestX.id}_${bestY.id}`;
+        if (colIntersections.has(key)) {
+          colOverlaps++;
+        } else {
+          colIntersections.add(key);
+        }
+      });
+
+      // Beams alignment
+      const tempBeams: { sXId: string; sYId: string; eXId: string; eYId: string; sX: number; sY: number; eX: number; eY: number }[] = [];
+      filteredBeams.forEach(line => {
+        if (tempGrids.length === 0) return;
+        const sX = tempGrids.filter(g => g.axis === "X").reduce((prev, curr) => 
+          Math.abs(curr.coord - line.x1) < Math.abs(prev.coord - line.x1) ? curr : prev, tempGrids[0]
+        );
+        const sY = tempGrids.filter(g => g.axis === "Y").reduce((prev, curr) => 
+          Math.abs(curr.coord - line.y1) < Math.abs(prev.coord - line.y1) ? curr : prev, tempGrids[0]
+        );
+        const eX = tempGrids.filter(g => g.axis === "X").reduce((prev, curr) => 
+          Math.abs(curr.coord - line.x2) < Math.abs(prev.coord - line.x2) ? curr : prev, tempGrids[0]
+        );
+        const eY = tempGrids.filter(g => g.axis === "Y").reduce((prev, curr) => 
+          Math.abs(curr.coord - line.y2) < Math.abs(prev.coord - line.y2) ? curr : prev, tempGrids[0]
+        );
+
+        if (sX.id !== eX.id || sY.id !== eY.id) {
+          tempBeams.push({
+            sXId: sX.id,
+            sYId: sY.id,
+            eXId: eX.id,
+            eYId: eY.id,
+            sX: sX.coord,
+            sY: sY.coord,
+            eX: eX.coord,
+            eY: eY.coord
+          });
+        }
+      });
+
+      // Find redundant/overlapping beam segments
+      let beamOverlaps = 0;
+      let collinearOverlaps = 0;
+      for (let i = 0; i < tempBeams.length; i++) {
+        const b1 = tempBeams[i];
+        const isH1 = b1.sYId === b1.eYId;
+        const isV1 = b1.sXId === b1.eXId;
+        const minX1 = Math.min(b1.sX, b1.eX);
+        const maxX1 = Math.max(b1.sX, b1.eX);
+        const minY1 = Math.min(b1.sY, b1.eY);
+        const maxY1 = Math.max(b1.sY, b1.eY);
+
+        for (let j = i + 1; j < tempBeams.length; j++) {
+          const b2 = tempBeams[j];
+          const isH2 = b2.sYId === b2.eYId;
+          const isV2 = b2.sXId === b2.eXId;
+          const minX2 = Math.min(b2.sX, b2.eX);
+          const maxX2 = Math.max(b2.sX, b2.eX);
+          const minY2 = Math.min(b2.sY, b2.eY);
+          const maxY2 = Math.max(b2.sY, b2.eY);
+
+          const isExact = 
+            (b1.sXId === b2.sXId && b1.sYId === b2.sYId && b1.eXId === b2.eXId && b1.eYId === b2.eYId) ||
+            (b1.sXId === b2.eXId && b1.sYId === b2.eYId && b1.eXId === b2.sXId && b1.eYId === b2.sYId);
+
+          if (isExact) {
+            beamOverlaps++;
+          } else if (isH1 && isH2 && b1.sYId === b2.sYId) {
+            const startOverlap = Math.max(minX1, minX2);
+            const endOverlap = Math.min(maxX1, maxX2);
+            if (startOverlap < endOverlap - 0.1) {
+              collinearOverlaps++;
+            }
+          } else if (isV1 && isV2 && b1.sXId === b2.sXId) {
+            const startOverlap = Math.max(minY1, minY2);
+            const endOverlap = Math.min(maxY1, maxY2);
+            if (startOverlap < endOverlap - 0.1) {
+              collinearOverlaps++;
+            }
+          }
+        }
+      }
+
+      return {
+        columnOverlaps: colOverlaps,
+        beamOverlaps: beamOverlaps,
+        collinearOverlaps: collinearOverlaps,
+        total: colOverlaps + beamOverlaps + collinearOverlaps
+      };
+    } catch (e) {
+      return { columnOverlaps: 0, beamOverlaps: 0, collinearOverlaps: 0, total: 0 };
+    }
+  }, [isVerifyingLayers, selectedColumnLayers, selectedBeamLayers, selectedGridLayers, rawDxfColumns, rawDxfLines]);
 
   const canvasContainerRef = React.useRef<HTMLDivElement>(null);
 
@@ -279,67 +745,275 @@ export default function CADCanvas({
 
   // Convert uploaded AutoCAD DXF drawing text file format into real nodes
   const handleAutoCADImport = (text: string) => {
-    try {
-      const dxfLines = text.split(/\r?\n/).map(l => l.trim());
-      
-      let currentEntity: string | null = null;
-      let code: number | null = null;
-      let values: { [key: number]: string } = {};
+    setIsParsingDxf(true);
+    setDxfParseProgress(10);
+    const progressInterval = setInterval(() => {
+      setDxfParseProgress(prev => Math.min(prev + 15, 95));
+    }, 100);
 
-      const dColumns: { x: number; y: number }[] = [];
-      const dLines: { x1: number; y1: number; x2: number; y2: number }[] = [];
+    setTimeout(() => {
+      try {
+        const dxfLines = text.split(/\r?\n/).map(l => l.trim());
+        
+        let currentEntity: string | null = null;
+        let currentLayer = "0";
+        let verticesX: number[] = [];
+        let verticesY: number[] = [];
+        let singleX: number | null = null;
+        let singleY: number | null = null;
+        let singleX2: number | null = null;
+        let singleY2: number | null = null;
 
-      const commitEntity = () => {
-        if (!currentEntity) return;
+        const dColumns: { x: number; y: number; layer: string }[] = [];
+        const dLines: { x1: number; y1: number; x2: number; y2: number; layer: string }[] = [];
+        const allDxfLayers = new Set<string>();
 
-        if (currentEntity === "CIRCLE") {
-          const cx = parseFloat(values[10] || "0") * dxfImportScale;
-          const cy = parseFloat(values[20] || "0") * dxfImportScale;
-          dColumns.push({ x: cx, y: cy });
-        } else if (currentEntity === "LINE") {
-          const x1 = parseFloat(values[10] || "0") * dxfImportScale;
-          const y1 = parseFloat(values[20] || "0") * dxfImportScale;
-          const x2 = parseFloat(values[11] || "0") * dxfImportScale;
-          const y2 = parseFloat(values[21] || "0") * dxfImportScale;
-          dLines.push({ x1, y1, x2, y2 });
-        }
-        values = {};
-      };
+        const commitEntity = () => {
+          if (!currentEntity) return;
 
-      for (let i = 0; i < dxfLines.length; i++) {
-        const line = dxfLines[i];
-        if (i % 2 === 0) {
-          code = parseInt(line);
-        } else {
-          if (code === 0) {
+          const layer = currentLayer.trim() || "0";
+          if (layer) {
+            allDxfLayers.add(layer);
+          }
+
+          const type = currentEntity.toUpperCase();
+
+          if (type === "CIRCLE" || type === "POINT" || type === "INSERT") {
+            const cx = (singleX !== null ? singleX : 0) * dxfImportScale;
+            const cy = (singleY !== null ? singleY : 0) * dxfImportScale;
+            dColumns.push({ x: cx, y: cy, layer });
+          } else if (type === "LINE") {
+            const x1 = (singleX !== null ? singleX : 0) * dxfImportScale;
+            const y1 = (singleY !== null ? singleY : 0) * dxfImportScale;
+            const x2 = (singleX2 !== null ? singleX2 : 0) * dxfImportScale;
+            const y2 = (singleY2 !== null ? singleY2 : 0) * dxfImportScale;
+            dLines.push({ x1, y1, x2, y2, layer });
+          } else if (type === "LWPOLYLINE" || type === "POLYLINE") {
+            const count = Math.min(verticesX.length, verticesY.length);
+            if (count > 0) {
+              let sumX = 0;
+              let sumY = 0;
+              for (let j = 0; j < count; j++) {
+                sumX += verticesX[j];
+                sumY += verticesY[j];
+              }
+              const cx = (sumX / count) * dxfImportScale;
+              const cy = (sumY / count) * dxfImportScale;
+              dColumns.push({ x: cx, y: cy, layer });
+
+              // Generate individual line segments for the polyline
+              for (let j = 0; j < count - 1; j++) {
+                dLines.push({
+                  x1: verticesX[j] * dxfImportScale,
+                  y1: verticesY[j] * dxfImportScale,
+                  x2: verticesX[j+1] * dxfImportScale,
+                  y2: verticesY[j+1] * dxfImportScale,
+                  layer
+                });
+              }
+              if (count > 2) {
+                dLines.push({
+                  x1: verticesX[count-1] * dxfImportScale,
+                  y1: verticesY[count-1] * dxfImportScale,
+                  x2: verticesX[0] * dxfImportScale,
+                  y2: verticesY[0] * dxfImportScale,
+                  layer
+                });
+              }
+            }
+          }
+
+          // Reset entity variables
+          currentEntity = null;
+          currentLayer = "0";
+          verticesX = [];
+          verticesY = [];
+          singleX = null;
+          singleY = null;
+          singleX2 = null;
+          singleY2 = null;
+        };
+
+        let idx = 0;
+        while (idx < dxfLines.length) {
+          const codeLine = dxfLines[idx];
+          if (codeLine === "") {
+            idx++;
+            continue;
+          }
+          const parsedCode = parseInt(codeLine);
+          idx++;
+          if (idx >= dxfLines.length) break;
+          const line = dxfLines[idx];
+          idx++;
+
+          if (isNaN(parsedCode)) {
+            continue;
+          }
+
+          if (parsedCode === 0) {
             commitEntity();
-            currentEntity = line;
-          } else if (code !== null) {
-            values[code] = line;
+            currentEntity = line.toUpperCase().trim();
+          } else {
+            if (parsedCode === 8) {
+              currentLayer = line.trim();
+              if (currentLayer) {
+                allDxfLayers.add(currentLayer);
+              }
+            } else if (parsedCode === 2 && currentEntity === "LAYER") {
+              const layerName = line.trim();
+              if (layerName) {
+                allDxfLayers.add(layerName);
+              }
+            } else if (parsedCode === 10) {
+              const val = parseFloat(line);
+              singleX = val;
+              verticesX.push(val);
+            } else if (parsedCode === 20) {
+              const val = parseFloat(line);
+              singleY = val;
+              verticesY.push(val);
+            } else if (parsedCode === 11) {
+              singleX2 = parseFloat(line);
+            } else if (parsedCode === 21) {
+              singleY2 = parseFloat(line);
+            }
           }
         }
-      }
-      commitEntity();
+        commitEntity();
 
-      if (dColumns.length === 0 && dLines.length === 0) {
-        showAlert("Warning", "No CIRCLE (pillars) or LINE (beams) entities detected. Check your AutoCAD layer configurations.");
-        return;
-      }
+        if (allDxfLayers.size === 0) {
+          showAlert("Warning", "No layers or entities detected in the DXF drawing. Please check if the file format is a standard AutoCAD text-based (ASCII) DXF.");
+          return;
+        }
 
-      // Generate grid coordinate lines automatically to encapsulate elements optimally
+        // Find unique layer names sorted
+        const uniqueLayers = Array.from(allDxfLayers).filter(Boolean).sort();
+
+        // Smart Default Auto-detection mappings
+        const isColumnLayerName = (layerName: string): boolean => {
+          const l = layerName.trim().toLowerCase();
+          return l.includes("column") || 
+                 l.includes("col") || 
+                 l.includes("pillar") || 
+                 l.includes("post") || 
+                 l.includes("stanchion") || 
+                 l.includes("pier") || 
+                 l.includes("rc-col") ||
+                 l === "c" || 
+                 l === "cols";
+        };
+
+        const isBeamLayerName = (layerName: string): boolean => {
+          const l = layerName.trim().toLowerCase();
+          if (l.includes("dim") || l.includes("demo") || l.includes("text") || l.includes("grid") || l.includes("axis")) return false;
+          return l.includes("beam") || 
+                 l.includes("bm") || 
+                 l.includes("girder") || 
+                 l.includes("framing") || 
+                 l.includes("joist") || 
+                 l.includes("lintel") || 
+                 l.includes("rc-bm") ||
+                 l === "b" || 
+                 l === "beams";
+        };
+
+        const isGridLayerName = (layerName: string): boolean => {
+          const l = layerName.trim().toLowerCase();
+          return l.includes("grid") || 
+                 l.includes("axis") || 
+                 l.includes("center") || 
+                 l.includes("centre");
+        };
+
+        const detectedColumnLayers = uniqueLayers.filter(isColumnLayerName);
+        const detectedBeamLayers = uniqueLayers.filter(isBeamLayerName);
+        const detectedGridLayers = uniqueLayers.filter(isGridLayerName);
+
+        // Find minimum coords among all entities to normalize/shift bottom-left coordinates to (0,0)
+        let minX = Infinity;
+        let minY = Infinity;
+
+        dColumns.forEach(c => {
+          if (c.x < minX) minX = c.x;
+          if (c.y < minY) minY = c.y;
+        });
+
+        dLines.forEach(l => {
+          if (l.x1 < minX) minX = l.x1;
+          if (l.x2 < minX) minX = l.x2;
+          if (l.y1 < minY) minY = l.y1;
+          if (l.y2 < minY) minY = l.y2;
+        });
+
+        if (minX === Infinity) minX = 0;
+        if (minY === Infinity) minY = 0;
+
+        const normalizedColumns = dColumns.map(c => ({
+          ...c,
+          x: c.x - minX,
+          y: c.y - minY
+        }));
+
+        const normalizedLines = dLines.map(l => ({
+          ...l,
+          x1: l.x1 - minX,
+          y1: l.y1 - minY,
+          x2: l.x2 - minX,
+          y2: l.y2 - minY
+        }));
+
+        // Save raw data to interactive wizard state
+        setRawDxfColumns(normalizedColumns);
+        setRawDxfLines(normalizedLines);
+        setDetectedLayers(uniqueLayers);
+        
+        // Select best-guessed defaults
+        setSelectedColumnLayers(detectedColumnLayers.length > 0 ? detectedColumnLayers : []);
+        setSelectedBeamLayers(detectedBeamLayers.length > 0 ? detectedBeamLayers : []);
+        setSelectedGridLayers(detectedGridLayers);
+        
+        setIsVerifyingLayers(true);
+      } catch (err) {
+        showAlert("CAD Parser Failure", "Error: General CAD drawing parser exception. Please ensure you are pasting / uploading standard AutoCAD text .DXF files.");
+        console.error(err);
+      } finally {
+        setIsParsingDxf(false);
+        clearInterval(progressInterval);
+        setDxfParseProgress(100);
+      }
+    }, 800);
+  };
+
+  // Process the final user-confirmed or auto-selected layers
+  const executeFinalDxfImport = () => {
+    try {
+      // Filter components based on manual user layer selection lists
+      const filteredCols = rawDxfColumns.filter(c => selectedColumnLayers.includes(c.layer));
+      const filteredBeams = rawDxfLines.filter(l => selectedBeamLayers.includes(l.layer));
+
+      // Grid/axis coordinate alignment sources
+      const gridSourceCols = rawDxfColumns.filter(c => 
+        selectedColumnLayers.includes(c.layer) || selectedGridLayers.includes(c.layer)
+      );
+      const gridSourceBeams = rawDxfLines.filter(l => 
+        selectedBeamLayers.includes(l.layer) || selectedGridLayers.includes(l.layer)
+      );
+
+      // Generate grid coordinate lines automatically based on actual chosen layer items
       const allX = Array.from(new Set([
-        ...dColumns.map(c => Math.round(c.x * 20) / 20),
-        ...dLines.map(l => Math.round(l.x1 * 20) / 20),
-        ...dLines.map(l => Math.round(l.x2 * 20) / 20)
+        ...gridSourceCols.map(c => Math.round(c.x * 20) / 20),
+        ...gridSourceBeams.map(l => Math.round(l.x1 * 20) / 20),
+        ...gridSourceBeams.map(l => Math.round(l.x2 * 20) / 20)
       ])).sort((a,b) => a - b);
 
       const allY = Array.from(new Set([
-        ...dColumns.map(c => Math.round(c.y * 20) / 20),
-        ...dLines.map(l => Math.round(l.y1 * 20) / 20),
-        ...dLines.map(l => Math.round(l.y2 * 20) / 20)
+        ...gridSourceCols.map(c => Math.round(c.y * 20) / 20),
+        ...gridSourceBeams.map(l => Math.round(l.y1 * 20) / 20),
+        ...gridSourceBeams.map(l => Math.round(l.y2 * 20) / 20)
       ])).sort((a,b) => a - b);
 
-      // Map unique grid lines filtered by standard distance
+      // Map unique grid lines filtered by standard distance (0.6 meters tolerance to avoid duplicate axes)
       const filteredX: number[] = [];
       allX.forEach(x => {
         if (!filteredX.some(existing => Math.abs(existing - x) < 0.6)) {
@@ -353,8 +1027,8 @@ export default function CADCanvas({
         }
       });
 
-      // Construct GridLine objects
-      const importedGrids: GridLine[] = [
+      // Construct GridLine structures
+      const importedGrids: GridLine[] = importGridsOption ? [
         ...filteredX.map((x, idx) => ({
           id: `gx_import_${idx}_${Date.now()}`,
           axis: "X" as const,
@@ -367,88 +1041,135 @@ export default function CADCanvas({
           label: String(idx + 1),
           coord: y
         }))
-      ];
+      ] : project.gridLines;
 
       // Re-assign imported elements to nearest grid coordinate line intersections
       const newColumns: Column[] = [];
       const newBeams: Beam[] = [];
 
-      dColumns.forEach((col, cIdx) => {
-        // Find closest X and Y grid intersection
-        const bestX = importedGrids.filter(g => g.axis === "X").reduce((prev, curr) => 
-          Math.abs(curr.coord - col.x) < Math.abs(prev.coord - col.x) ? curr : prev
-        );
-        const bestY = importedGrids.filter(g => g.axis === "Y").reduce((prev, curr) => 
-          Math.abs(curr.coord - col.y) < Math.abs(prev.coord - col.y) ? curr : prev
-        );
+      if (importColumnsOption) {
+        filteredCols.forEach((col, cIdx) => {
+          if (importedGrids.length === 0) return;
+          const xGrids = importedGrids.filter(g => g.axis === "X");
+          const yGrids = importedGrids.filter(g => g.axis === "Y");
+          if (xGrids.length === 0 || yGrids.length === 0) return;
 
-        const alreadyClaimed = newColumns.some(existing => existing.gridXId === bestX.id && existing.gridYId === bestY.id);
-        if (!alreadyClaimed) {
-          newColumns.push({
-            id: `col_dxf_${cIdx}_${Date.now()}`,
-            levelId: activeLevelId,
-            gridXId: bestX.id,
-            gridYId: bestY.id,
-            shape: ColumnShape.RECTANGULAR,
-            width: 225,
-            depth: 225,
-            height: 3.0,
-            concreteGrade: 20,
-            steelGrade: 410,
-            tributaryArea: 12,
-            axialLoadGk: 0,
-            axialLoadQk: 0
-          });
-        }
-      });
+          // Find closest X and Y grid intersection
+          const bestX = xGrids.reduce((prev, curr) => 
+            Math.abs(curr.coord - col.x) < Math.abs(prev.coord - col.x) ? curr : prev
+          );
+          const bestY = yGrids.reduce((prev, curr) => 
+            Math.abs(curr.coord - col.y) < Math.abs(prev.coord - col.y) ? curr : prev
+          );
 
-      dLines.forEach((line, bIdx) => {
-        const sX = importedGrids.filter(g => g.axis === "X").reduce((prev, curr) => 
-          Math.abs(curr.coord - line.x1) < Math.abs(prev.coord - line.x1) ? curr : prev
-        );
-        const sY = importedGrids.filter(g => g.axis === "Y").reduce((prev, curr) => 
-          Math.abs(curr.coord - line.y1) < Math.abs(prev.coord - line.y1) ? curr : prev
-        );
-        const eX = importedGrids.filter(g => g.axis === "X").reduce((prev, curr) => 
-          Math.abs(curr.coord - line.x2) < Math.abs(prev.coord - line.x2) ? curr : prev
-        );
-        const eY = importedGrids.filter(g => g.axis === "Y").reduce((prev, curr) => 
-          Math.abs(curr.coord - line.y2) < Math.abs(prev.coord - line.y2) ? curr : prev
-        );
+          const alreadyClaimed = newColumns.some(existing => existing.gridXId === bestX.id && existing.gridYId === bestY.id);
+          if (!alreadyClaimed) {
+            newColumns.push({
+              id: `col_dxf_${cIdx}_${Date.now()}`,
+              levelId: activeLevelId,
+              gridXId: bestX.id,
+              gridYId: bestY.id,
+              shape: ColumnShape.RECTANGULAR,
+              width: 225,
+              depth: 225,
+              height: 3.0,
+              concreteGrade: 20,
+              steelGrade: 410,
+              tributaryArea: 12,
+              axialLoadGk: 0,
+              axialLoadQk: 0
+            });
+          }
+        });
+      }
 
-        if (sX.id !== eX.id || sY.id !== eY.id) {
-          const length = Math.max(0.5, Math.sqrt(Math.pow(eX.coord - sX.coord, 2) + Math.pow(eY.coord - sY.coord, 2)));
-          newBeams.push({
-            id: `beam_dxf_${bIdx}_${Date.now()}`,
-            levelId: activeLevelId,
-            name: `AG-${bIdx + 1}`,
-            startGridXId: sX.id,
-            startGridYId: sY.id,
-            endGridXId: eX.id,
-            endGridYId: eY.id,
-            width: 225,
-            depth: 450,
-            blockWallType: BlockType.HOLLOW_9_INCH,
-            wallHeight: 2.7,
-            additionalDeadLoad: 1.0,
-            additionalLiveLoad: 0,
-            spanLength: length
-          });
-        }
-      });
+      if (importBeamsOption) {
+        filteredBeams.forEach((line, bIdx) => {
+          if (importedGrids.length === 0) return;
+          const xGrids = importedGrids.filter(g => g.axis === "X");
+          const yGrids = importedGrids.filter(g => g.axis === "Y");
+          if (xGrids.length === 0 || yGrids.length === 0) return;
+
+          const sX = xGrids.reduce((prev, curr) => 
+            Math.abs(curr.coord - line.x1) < Math.abs(prev.coord - line.x1) ? curr : prev
+          );
+          const sY = yGrids.reduce((prev, curr) => 
+            Math.abs(curr.coord - line.y1) < Math.abs(prev.coord - line.y1) ? curr : prev
+          );
+          const eX = xGrids.reduce((prev, curr) => 
+            Math.abs(curr.coord - line.x2) < Math.abs(prev.coord - line.x2) ? curr : prev
+          );
+          const eY = yGrids.reduce((prev, curr) => 
+            Math.abs(curr.coord - line.y2) < Math.abs(prev.coord - line.y2) ? curr : prev
+          );
+
+          if (sX.id !== eX.id || sY.id !== eY.id) {
+            const length = Math.max(0.5, Math.sqrt(Math.pow(eX.coord - sX.coord, 2) + Math.pow(eY.coord - sY.coord, 2)));
+            newBeams.push({
+              id: `beam_dxf_${bIdx}_${Date.now()}`,
+              levelId: activeLevelId,
+              name: `AG-${bIdx + 1}`,
+              startGridXId: sX.id,
+              startGridYId: sY.id,
+              endGridXId: eX.id,
+              endGridYId: eY.id,
+              width: 225,
+              depth: 450,
+              blockWallType: BlockType.HOLLOW_9_INCH,
+              wallHeight: 2.7,
+              additionalDeadLoad: 1.0,
+              additionalLiveLoad: 0,
+              spanLength: length
+            });
+          }
+        });
+      }
+
+      const activeGrids = importGridsOption ? [...project.gridLines, ...importedGrids] : project.gridLines;
+      const activeColumns = [
+        ...project.columns.filter(c => c.levelId === activeLevelId),
+        ...newColumns
+      ];
+
+      // Split the continuous beams into span-by-span segments at columns and joint intersections
+      const splitBeams = splitBeamsBySupports(newBeams, activeColumns, activeGrids);
+      const finalBeams = autoDeduplicate ? deduplicateBeams(splitBeams, activeGrids) : splitBeams;
+
+      // Filter out existing columns and beams on this level to prevent duplicate/overlapping members
+      const otherColumns = project.columns.filter(c => c.levelId !== activeLevelId);
+      const otherBeams = project.beams.filter(b => b.levelId !== activeLevelId);
 
       // Commit the updated imported layout
       onUpdateProject({
         ...project,
-        gridLines: [...project.gridLines, ...importedGrids],
-        columns: [...project.columns, ...newColumns],
-        beams: [...project.beams, ...newBeams]
+        gridLines: activeGrids,
+        columns: [...otherColumns, ...newColumns],
+        beams: [...otherBeams, ...finalBeams],
+        slabs: project.slabs || []
       });
 
-      showAlert("CAD Import Success", `CAD Auto Import Complete! Successfully injected structural grid coordinate lines layout with ${newColumns.length} support pillars and ${newBeams.length} beam pathways on ${project.levels?.find(l => l.id === activeLevelId)?.name || 'Ground level'}.`);
+      let alertMsg = `CAD Custom Import Complete!
+Successfully interpreted and isolated structural layers from DXF.
+          
+• Final Pillars: ${newColumns.length} (aligned to grids)
+• Final Beams: ${finalBeams.length} (aligned to grids)
+• Final Grid Lines: ${importGridsOption ? importedGrids.length : "Used existing project grid lines"}`;
+
+      if (autoDeduplicate && newBeams.length !== finalBeams.length) {
+        alertMsg += `\n\n🛡️ Deduplication: Consolidated ${newBeams.length - finalBeams.length} redundant/overlapping beam segments.`;
+      }
+
+      showAlert("CAD Import Success", alertMsg);
+      
+      // Reset wizard states
       setDxfImportActive(false);
+      setIsVerifyingLayers(false);
+      setDxfOutputFeed("");
+      setRawDxfColumns([]);
+      setRawDxfLines([]);
+      setDetectedLayers([]);
     } catch (err) {
-      showAlert("CAD Parser Failure", "Error: General CAD drawing parser exception. Please ensure you are pasting / uploading standard AutoCAD text .DXF files.");
+      showAlert("CAD Alignment Failure", "An error occurred during final grid coordinates compilation.");
       console.error(err);
     }
   };
@@ -656,12 +1377,12 @@ EOF`;
                   const coordinateMap = new Set<string>();
                   existingFdnCols.forEach(c => coordinateMap.add(`${c.gridXId}_${c.gridYId}`));
 
-                  upperCols.forEach(c => {
+                  upperCols.forEach((c, idx) => {
                     const key = `${c.gridXId}_${c.gridYId}`;
                     if (!coordinateMap.has(key)) {
                       coordinateMap.add(key);
                       missingFdnCols.push({
-                        id: `col_fdn_gen_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+                        id: `col_fdn_gen_${Date.now()}_${idx}_${Math.floor(Math.random() * 1000000)}`,
                         levelId: "lvl_foundation",
                         gridXId: c.gridXId,
                         gridYId: c.gridYId,
@@ -801,39 +1522,61 @@ EOF`;
         >
           {/* AutoCAD DXF Importer Overlay Panel */}
           {dxfImportActive && (
-            <div className="absolute top-4 left-4 right-4 bg-[#18181b] border border-yellow-500/30 rounded-xl p-4 shadow-xl z-30 max-w-2xl mx-auto text-[#e4e4e7] animate-fadeIn">
+            <div 
+              onWheel={(e) => e.stopPropagation()}
+              onScroll={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              className={`absolute top-4 left-4 right-4 bg-[#18181b] border border-yellow-500/30 rounded-xl p-4 shadow-xl z-30 mx-auto text-[#e4e4e7] animate-fadeIn transition-all ${
+                isVerifyingLayers ? "max-w-4xl" : "max-w-2xl"
+              }`}
+            >
               <div className="flex items-center justify-between border-b border-[#2d2d30] pb-2 mb-3">
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-yellow-500" />
-                  <span className="font-mono font-bold text-xs uppercase tracking-wider text-yellow-400">AutoCAD GA Drawing Importer (DXF)</span>
+                  <span className="font-mono font-bold text-xs uppercase tracking-wider text-yellow-400">
+                    {isVerifyingLayers ? "🔍 AutoCAD DXF Layer Verification & Alignment" : "AutoCAD GA Drawing Importer (DXF)"}
+                  </span>
                 </div>
                 <button 
-                  onClick={() => setDxfImportActive(false)} 
+                  onClick={() => {
+                    setDxfImportActive(false);
+                    setIsVerifyingLayers(false);
+                  }} 
                   className="text-[#9e9e9e] hover:text-white text-xs font-mono font-bold px-1.5 py-0.5 hover:bg-[#333] rounded cursor-pointer"
                 >
                   ✕ CLOSE
                 </button>
               </div>
 
-              <p className="text-[11px] text-[#acacb1] mb-2 leading-relaxed">
-                Skip manually sketching support systems! Import General Arrangement (GA) alignments from DXF exports. We parse AutoCAD <code className="bg-[#27272a] text-[#f4f4f5] px-1 py-0.5 rounded">CIRCLE</code> commands as columns, and <code className="bg-[#27272a] text-[#f4f4f5] px-1 py-0.5 rounded">LINE</code> commands as beams.
-              </p>
+              {!isVerifyingLayers ? (
+                <>
+                  <p className="text-[11px] text-[#acacb1] mb-2 leading-relaxed">
+                    Skip manually sketching support systems! Import General Arrangement (GA) alignments from DXF exports. We parse AutoCAD <code className="bg-[#27272a] text-[#f4f4f5] px-1 py-0.5 rounded">CIRCLE</code> commands as columns, and <code className="bg-[#27272a] text-[#f4f4f5] px-1 py-0.5 rounded">LINE</code> commands as beams.
+                  </p>
 
-              {/* AutoCAD DXF Drafting & Axis Alignment Guide */}
-              <div className="bg-[#1c1917]/95 border border-amber-500/20 p-3 rounded-lg mb-3 text-[10.5px] leading-relaxed select-text font-sans max-h-[220px] overflow-y-auto custom-scrollbar">
-                <span className="font-mono font-extrabold text-[#f59e0b] block border-b border-amber-950/50 pb-1 mb-1.5 uppercase tracking-wide text-[10px]">
-                  📋 AutoCAD DXF Drafting & Axis Alignment Guide
-                </span>
-                <ul className="list-disc pl-4 space-y-1 text-gray-300">
-                  <li><strong>Coordinate Origin Point (0,0)</strong>: Before exporting your DXF, select all drawing elements in CAD and move them so your bottom-left column intersection sits exactly at <strong>X=0, Y=0 (the absolute WCS origin)</strong>. This avoids giant offsets.</li>
-                  <li><strong>Column Representation (Circles)</strong>: Columns must be drawn as circular AutoCAD <code>CIRCLE</code> geometry. Center points of circles register center coordinates, and diameter represents pillar size.</li>
-                  <li><strong>Beam Representation (Lines)</strong>: Beams must be drawn as single <code>LINE</code> geometry connecting center points. Do not draw double-parallel wall lines or heavy polylines.</li>
-                  <li><strong>Exporting Settings</strong>: Standard text-based <strong>AutoCAD 2007/2012 ASCII DXF (*.dxf)</strong> is highly recommended for standard decoding compatibility.</li>
-                </ul>
-                
-                <div className="mt-2 border-t border-amber-900/20 pt-2 font-mono text-[9.5px]/1.3 text-[#a1a1aa] bg-[#121214] p-2 rounded border border-[#27272a]">
-                  <span className="text-[#a78bfa] block font-bold mb-1">📐 AutoCAD Blueprint Layout Standard:</span>
-                  <pre className="whitespace-pre">
+                  {/* AutoCAD DXF Drafting & Axis Alignment Guide */}
+                  <div className="bg-[#1c1917]/95 border border-amber-500/20 p-3 rounded-lg mb-3 text-[10.5px] leading-relaxed select-text font-sans max-h-[220px] overflow-y-auto custom-scrollbar">
+                    <span className="font-mono font-extrabold text-[#f59e0b] block border-b border-amber-950/50 pb-1 mb-1.5 uppercase tracking-wide text-[10px]">
+                      📋 AutoCAD DXF Drafting & Axis Alignment Guide
+                    </span>
+                    <ul className="list-disc pl-4 space-y-1 text-gray-300">
+                      <li><strong>Coordinate Origin Point (0,0)</strong>: Before exporting your DXF, select all drawing elements in CAD and move them so your bottom-left column intersection sits exactly at <strong>X=0, Y=0 (the absolute WCS origin)</strong>. This avoids giant offsets.</li>
+                      <li><strong>Active Layer Filtering (Auto-Detector)</strong>:
+                        <ul className="list-decimal pl-4.5 mt-0.5 space-y-0.5 text-[9.5px]/1.3 text-yellow-300/90">
+                          <li><strong>Columns</strong>: Any circles on layers containing <code className="bg-zinc-800 px-1 py-0.5 rounded text-white">column</code>, <code className="bg-zinc-800 px-1 py-0.5 rounded text-white">col</code>, <code className="bg-zinc-800 px-1 py-0.5 rounded text-white">pillar</code>, or <code className="bg-zinc-800 px-1 py-0.5 rounded text-white">c</code> will be parsed.</li>
+                          <li><strong>Beams</strong>: Any lines on layers containing <code className="bg-zinc-800 px-1 py-0.5 rounded text-white">beam</code>, <code className="bg-zinc-800 px-1 py-0.5 rounded text-white">bm</code>, <code className="bg-zinc-800 px-1 py-0.5 rounded text-white">girder</code>, or <code className="bg-zinc-800 px-1 py-0.5 rounded text-white">b</code> will be parsed.</li>
+                          <li><strong>Smart Noise Filter</strong>: Axis circles, bubbles, dimensions, viewport grids, and text lines (e.g. layers containing <code className="bg-zinc-800 px-1 py-0.5 rounded text-white">grid</code>, <code className="bg-zinc-800 px-1 py-0.5 rounded text-white">dim</code>, <code className="bg-zinc-800 px-1 py-0.5 rounded text-white">axis</code>, <code className="bg-zinc-800 px-1 py-0.5 rounded text-white">note</code>) are safely filtered out to prevent layout distortion.</li>
+                        </ul>
+                      </li>
+                      <li><strong>Column Representation (Circles)</strong>: Columns must be drawn as circular AutoCAD <code>CIRCLE</code> geometry representing pillar sizes.</li>
+                      <li><strong>Beam Representation (Lines)</strong>: Beams must be drawn as single <code>LINE</code> geometry connecting center points.</li>
+                      <li><strong>Exporting Settings</strong>: Standard text-based <strong>AutoCAD ASCII DXF (*.dxf)</strong> is recommended.</li>
+                    </ul>
+                    
+                    <div className="mt-2 border-t border-amber-900/20 pt-2 font-mono text-[9.5px]/1.3 text-[#a1a1aa] bg-[#121214] p-2 rounded border border-[#27272a]">
+                      <span className="text-[#a78bfa] block font-bold mb-1">📐 AutoCAD Blueprint Layout Standard:</span>
+                      <pre className="whitespace-pre">
 {`   Y Axis
      ▲ [B] ---------------------- (Line element = Beam)
      │     │                    │
@@ -843,117 +1586,457 @@ EOF`;
      │     │                    │
     0,0 ──[A]───────────────────[C]──► X Axis
   (Origin Pillar sits on 0,0 Coordinate)`}
-                  </pre>
-                  <span className="block mt-1.5 text-[9px] text-[#3fc1ff] leading-normal font-sans">
-                    💡 <em>Note: Our smart analyzer will scan these endpoints, snap nearby alignments (&lt;600mm) into uniform grid axes (A, B, C / 1, 2, 3), and set up columns & beams automatically!</em>
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-[10px] font-mono font-extrabold text-[#9e9e9e] mb-1">1. MEASUREMENT UNIT SYSTEM</label>
-                  <select 
-                    value={dxfImportScale}
-                    onChange={(e) => setDxfImportScale(parseFloat(e.target.value))}
-                    className="w-full bg-[#27272a] text-white text-xs font-mono outline-none border border-[#3f3f46] rounded p-1.5 cursor-pointer"
-                  >
-                    <option value={0.001}>AutoCAD Millimeters (1 unit = 1mm / 1000mm = 1m) - Standard Structural drafting</option>
-                    <option value={1.0}>AutoCAD Meters (1 unit = 1 meter) - Architectural drafting</option>
-                    <option value={0.0254}>AutoCAD Inches (1 unit = 1 inch)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <div className="flex justify-between items-center mb-1">
-                    <label className="block text-[10px] font-mono font-extrabold text-[#9e9e9e]">2. PASTE DXF BLUEPRINT CODE OR DRAG FILE HERE</label>
-                    <button 
-                      onClick={handleGenerateSampleDXF}
-                      className="text-[10px] text-yellow-400 hover:underline hover:text-yellow-300 font-mono flex items-center gap-1 cursor-pointer"
-                    >
-                      💡 Use Demo Template DXF Layout
-                    </button>
+                      </pre>
+                      <span className="block mt-1.5 text-[9px] text-[#3fc1ff] leading-normal font-sans">
+                        💡 <em>Note: Our smart analyzer will scan these endpoints, snap nearby alignments (&lt;600mm) into uniform grid axes (A, B, C / 1, 2, 3), and set up columns & beams automatically!</em>
+                      </span>
+                    </div>
                   </div>
 
-                  {/* Drag & Drop File Upload Area */}
-                  <div 
-                    onDragOver={(e) => { e.preventDefault(); setIsDragActive(true); }}
-                    onDragLeave={() => setIsDragActive(false)}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setIsDragActive(false);
-                      const file = e.dataTransfer.files?.[0];
-                      if (file) {
-                        const reader = new FileReader();
-                        reader.onload = (event) => {
-                          if (event.target?.result) {
-                            setDxfOutputFeed(event.target.result as string);
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-[10px] font-mono font-extrabold text-[#9e9e9e] mb-1">1. MEASUREMENT UNIT SYSTEM</label>
+                      <select 
+                        value={dxfImportScale}
+                        onChange={(e) => setDxfImportScale(parseFloat(e.target.value))}
+                        className="w-full bg-[#27272a] text-white text-xs font-mono outline-none border border-[#3f3f46] rounded p-1.5 cursor-pointer"
+                      >
+                        <option value={0.001}>AutoCAD Millimeters (1 unit = 1mm / 1000mm = 1m) - Standard Structural drafting</option>
+                        <option value={1.0}>AutoCAD Meters (1 unit = 1 meter) - Architectural drafting</option>
+                        <option value={0.0254}>AutoCAD Inches (1 unit = 1 inch)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between items-center mb-1">
+                        <label className="block text-[10px] font-mono font-extrabold text-[#9e9e9e]">2. PASTE DXF BLUEPRINT CODE OR DRAG FILE HERE</label>
+                        <button 
+                          onClick={handleGenerateSampleDXF}
+                          className="text-[10px] text-yellow-400 hover:underline hover:text-yellow-300 font-mono flex items-center gap-1 cursor-pointer"
+                        >
+                          💡 Use Demo Template DXF Layout
+                        </button>
+                      </div>
+
+                      {/* Drag & Drop File Upload Area */}
+                      <div 
+                        onDragOver={(e) => { e.preventDefault(); setIsDragActive(true); }}
+                        onDragLeave={() => setIsDragActive(false)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setIsDragActive(false);
+                          const file = e.dataTransfer.files?.[0];
+                          if (file) {
+                            const reader = new FileReader();
+                            reader.onload = (event) => {
+                              if (event.target?.result) {
+                                setDxfOutputFeed(event.target.result as string);
+                              }
+                            };
+                            reader.readAsText(file);
                           }
-                        };
-                        reader.readAsText(file);
-                      }
-                    }}
-                    className={`border-2 border-dashed rounded-lg p-5 mb-3 flex flex-col items-center justify-center transition-all cursor-pointer ${
-                      isDragActive 
-                        ? "border-yellow-500 bg-yellow-500/10" 
-                        : "border-[#3f3f46] bg-[#1e1e20] hover:border-yellow-500/50 hover:bg-[#202023]"
-                    }`}
-                    onClick={() => {
-                      document.getElementById("dxf-file-input")?.click();
-                    }}
-                  >
-                    <input 
-                      type="file" 
-                      id="dxf-file-input" 
-                      accept=".dxf" 
-                      className="hidden" 
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) {
-                          const reader = new FileReader();
-                          reader.onload = (event) => {
-                            if (event.target?.result) {
-                              setDxfOutputFeed(event.target.result as string);
+                        }}
+                        className={`border-2 border-dashed rounded-lg p-5 mb-3 flex flex-col items-center justify-center transition-all cursor-pointer ${
+                          isDragActive 
+                            ? "border-yellow-500 bg-yellow-500/10" 
+                            : "border-[#3f3f46] bg-[#1e1e20] hover:border-yellow-500/50 hover:bg-[#202023]"
+                        }`}
+                        onClick={() => {
+                          document.getElementById("dxf-file-input")?.click();
+                        }}
+                      >
+                        <input 
+                          type="file" 
+                          id="dxf-file-input" 
+                          accept=".dxf" 
+                          className="hidden" 
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                              const reader = new FileReader();
+                              reader.onload = (event) => {
+                                if (event.target?.result) {
+                                  setDxfOutputFeed(event.target.result as string);
+                                }
+                              };
+                              reader.readAsText(file);
                             }
-                          };
-                          reader.readAsText(file);
-                        }
-                      }}
-                    />
-                    <Upload className="w-8 h-8 text-yellow-500 mb-2 animate-bounce" />
-                    <span className="text-[11px] font-mono font-bold text-gray-200">
-                      Drag & Drop AutoCAD .DXF file here, or click to browse
-                    </span>
-                    <span className="text-[9px] font-mono text-gray-500 mt-1">
-                      Instantly parses circular columns (CIRCLE) and linear pathways (LINE)
-                    </span>
+                          }}
+                        />
+                        <Upload className="w-8 h-8 text-yellow-500 mb-2 animate-bounce" />
+                        <span className="text-[11px] font-mono font-bold text-gray-200">
+                          Drag & Drop AutoCAD .DXF file here, or click to browse
+                        </span>
+                        <span className="text-[9px] font-mono text-gray-500 mt-1">
+                          Instantly parses circular columns (CIRCLE) and linear pathways (LINE)
+                        </span>
+                      </div>
+
+                      <div className="relative">
+                        {isParsingDxf && (
+                          <div className="absolute inset-x-0 -top-40 bottom-0 bg-black/85 backdrop-blur-xs z-50 flex flex-col items-center justify-center p-4 rounded-lg space-y-4 text-center">
+                            <Loader2 className="w-8 h-8 text-yellow-500 animate-spin" />
+                            <div className="space-y-1">
+                              <span className="text-xs font-mono font-bold text-yellow-500 uppercase tracking-wide block">
+                                Parsing drawing database...
+                              </span>
+                              <span className="text-[10px] text-zinc-400 font-mono">
+                                Extracting circular nodes (columns), vectors (beams), and user axes.
+                              </span>
+                            </div>
+                            <div className="w-48 space-y-1">
+                              <div className="flex justify-between text-[9px] font-mono text-zinc-500 px-1">
+                                <span>CAD VERIFICATION</span>
+                                <span className="text-yellow-500 font-bold">{dxfParseProgress}%</span>
+                              </div>
+                              <div className="w-full h-1.5 bg-zinc-900 rounded overflow-hidden border border-zinc-850 p-0.5">
+                                <div 
+                                  className="h-full bg-gradient-to-r from-yellow-600 via-amber-500 to-emerald-500 rounded transition-all duration-150"
+                                  style={{ width: `${dxfParseProgress}%` }}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        <textarea
+                          rows={4}
+                          value={dxfOutputFeed}
+                          onChange={(e) => setDxfOutputFeed(e.target.value)}
+                          placeholder="Alternatively, open your AutoCAD DXF export in a text editor (e.g., Notepad) and paste the entire code contents here."
+                          className="w-full bg-[#1e1e1e] border border-[#2d2d30] rounded p-2 text-[11px] font-mono placeholder:text-[#555] text-[#22c55e] outline-none leading-relaxed focus:border-yellow-500/50"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex gap-2 justify-end pt-1">
+                      <button 
+                        onClick={() => setDxfImportActive(false)}
+                        className="px-3 py-1.5 bg-[#27272a] hover:bg-[#3f3f46] text-white text-xs font-mono rounded transition-all cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button 
+                        onClick={() => handleAutoCADImport(dxfOutputFeed)}
+                        disabled={!dxfOutputFeed || isParsingDxf}
+                        className="px-4 py-1.5 bg-yellow-500 hover:bg-yellow-400 disabled:bg-[#333] disabled:text-[#888] text-black font-extrabold text-xs font-mono rounded transition-all flex items-center gap-1.5 shadow-lg shadow-yellow-950/20 cursor-pointer"
+                      >
+                        {isParsingDxf ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Parsing {dxfParseProgress}%</span>
+                          </>
+                        ) : (
+                          <span>⚡ Parse and Verify Layers</span>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-[11px] text-[#acacb1] mb-3 leading-relaxed">
+                    Check which layers in the uploaded DXF should be used for Columns (pillars) and Beams. You can also select dedicated center-line or axis layers to help align coordinates and avoid layout gaps.
+                  </p>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 border border-zinc-800 bg-[#121214] p-4 rounded-xl mb-4 max-h-[380px] overflow-y-auto custom-scrollbar">
+                    {/* Columns Layer List */}
+                    <div className="flex flex-col">
+                      <div className="flex justify-between items-center mb-1.5 border-b border-zinc-800 pb-1">
+                        <span className="text-[11px] font-mono font-bold text-yellow-400 uppercase tracking-wider flex items-center gap-1">
+                          🎯 Column Layers
+                        </span>
+                        <div className="flex gap-1 text-[9px] font-mono">
+                          <button 
+                            onClick={() => setSelectedColumnLayers([...detectedLayers])}
+                            className="text-gray-400 hover:text-white cursor-pointer"
+                          >
+                            All
+                          </button>
+                          <span className="text-zinc-600">|</span>
+                          <button 
+                            onClick={() => setSelectedColumnLayers([])}
+                            className="text-gray-400 hover:text-white cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        </div>
+                      </div>
+                      <span className="text-[10px] text-zinc-400 mb-2 leading-relaxed">
+                        Select layers with columns (parsed from <code>CIRCLE</code>s, <code>POINT</code>s, block insertions, or polyline centroids).
+                      </span>
+                      <div className="space-y-1 overflow-y-auto max-h-[250px] pr-1">
+                        {detectedLayers.map((layer) => {
+                          const colsCount = rawDxfColumns.filter(c => c.layer === layer).length;
+                          return (
+                            <label 
+                              key={`col-${layer}`}
+                              className={`flex items-center justify-between p-1.5 rounded text-[11px] font-mono border cursor-pointer transition-all ${
+                                selectedColumnLayers.includes(layer)
+                                  ? "bg-yellow-500/10 border-yellow-500/30 text-yellow-300"
+                                  : "bg-[#18181b] border-zinc-800/60 text-zinc-400 hover:bg-zinc-800/30"
+                              }`}
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <input 
+                                  type="checkbox"
+                                  checked={selectedColumnLayers.includes(layer)}
+                                  onChange={(e) => {
+                                    if (e.target.checked) {
+                                      setSelectedColumnLayers(prev => [...prev, layer]);
+                                    } else {
+                                      setSelectedColumnLayers(prev => prev.filter(l => l !== layer));
+                                    }
+                                  }}
+                                  className="accent-yellow-500"
+                                />
+                                <span className="truncate" title={layer}>{layer}</span>
+                              </div>
+                              <span className={`text-[9px] px-1.5 rounded ${colsCount > 0 ? "bg-yellow-500/25 text-yellow-400 font-bold" : "text-zinc-600"}`}>
+                                {colsCount} pts
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Beams Layer List */}
+                    <div className="flex flex-col">
+                      <div className="flex justify-between items-center mb-1.5 border-b border-zinc-800 pb-1">
+                        <span className="text-[11px] font-mono font-bold text-yellow-400 uppercase tracking-wider flex items-center gap-1">
+                          📏 Beam Layers
+                        </span>
+                        <div className="flex gap-1 text-[9px] font-mono">
+                          <button 
+                            onClick={() => setSelectedBeamLayers([...detectedLayers])}
+                            className="text-gray-400 hover:text-white cursor-pointer"
+                          >
+                            All
+                          </button>
+                          <span className="text-zinc-600">|</span>
+                          <button 
+                            onClick={() => setSelectedBeamLayers([])}
+                            className="text-gray-400 hover:text-white cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        </div>
+                      </div>
+                      <span className="text-[10px] text-zinc-400 mb-2 leading-relaxed">
+                        Select layers with beam pathways (parsed from <code>LINE</code>s or polyline segments).
+                      </span>
+                      <div className="space-y-1 overflow-y-auto max-h-[250px] pr-1">
+                        {detectedLayers.map((layer) => {
+                          const linesCount = rawDxfLines.filter(l => l.layer === layer).length;
+                          return (
+                            <label 
+                              key={`beam-${layer}`}
+                              className={`flex items-center justify-between p-1.5 rounded text-[11px] font-mono border cursor-pointer transition-all ${
+                                selectedBeamLayers.includes(layer)
+                                  ? "bg-yellow-500/10 border-yellow-500/30 text-yellow-300"
+                                  : "bg-[#18181b] border-zinc-800/60 text-zinc-400 hover:bg-zinc-800/30"
+                              }`}
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <input 
+                                  type="checkbox"
+                                  checked={selectedBeamLayers.includes(layer)}
+                                  onChange={(e) => {
+                                    if (e.target.checked) {
+                                      setSelectedBeamLayers(prev => [...prev, layer]);
+                                    } else {
+                                      setSelectedBeamLayers(prev => prev.filter(l => l !== layer));
+                                    }
+                                  }}
+                                  className="accent-yellow-500"
+                                />
+                                <span className="truncate" title={layer}>{layer}</span>
+                              </div>
+                              <span className={`text-[9px] px-1.5 rounded ${linesCount > 0 ? "bg-amber-500/25 text-amber-400 font-bold" : "text-zinc-600"}`}>
+                                {linesCount} segs
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Grids / Axes Source Layer List */}
+                    <div className="flex flex-col">
+                      <div className="flex justify-between items-center mb-1.5 border-b border-zinc-800 pb-1">
+                        <span className="text-[11px] font-mono font-bold text-yellow-400 uppercase tracking-wider flex items-center gap-1">
+                          🧱 Grid Align Sources
+                        </span>
+                        <div className="flex gap-1 text-[9px] font-mono">
+                          <button 
+                            onClick={() => setSelectedGridLayers([...detectedLayers])}
+                            className="text-gray-400 hover:text-white cursor-pointer"
+                          >
+                            All
+                          </button>
+                          <span className="text-zinc-600">|</span>
+                          <button 
+                            onClick={() => setSelectedGridLayers([])}
+                            className="text-gray-400 hover:text-white cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        </div>
+                      </div>
+                      <span className="text-[10px] text-zinc-400 mb-2 leading-relaxed">
+                        Select layers with center-lines or grids to align coordinate systems (e.g. GRID, AXIS).
+                      </span>
+                      <div className="space-y-1 overflow-y-auto max-h-[250px] pr-1">
+                        {detectedLayers.map((layer) => {
+                          const circles = rawDxfColumns.filter(c => c.layer === layer).length;
+                          const lines = rawDxfLines.filter(l => l.layer === layer).length;
+                          const total = circles + lines;
+                          return (
+                            <label 
+                              key={`grid-${layer}`}
+                              className={`flex items-center justify-between p-1.5 rounded text-[11px] font-mono border cursor-pointer transition-all ${
+                                selectedGridLayers.includes(layer)
+                                  ? "bg-yellow-500/10 border-yellow-500/30 text-yellow-300"
+                                  : "bg-[#18181b] border-zinc-800/60 text-zinc-400 hover:bg-zinc-800/30"
+                              }`}
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <input 
+                                  type="checkbox"
+                                  checked={selectedGridLayers.includes(layer)}
+                                  onChange={(e) => {
+                                    if (e.target.checked) {
+                                      setSelectedGridLayers(prev => [...prev, layer]);
+                                    } else {
+                                      setSelectedGridLayers(prev => prev.filter(l => l !== layer));
+                                    }
+                                  }}
+                                  className="accent-yellow-500"
+                                />
+                                <span className="truncate" title={layer}>{layer}</span>
+                              </div>
+                              <span className={`text-[9px] px-1 text-zinc-500`}>
+                                {total} entities
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
 
-                  <textarea
-                    rows={4}
-                    value={dxfOutputFeed}
-                    onChange={(e) => setDxfOutputFeed(e.target.value)}
-                    placeholder="Alternatively, open your AutoCAD DXF export in a text editor (e.g., Notepad) and paste the entire code contents here."
-                    className="w-full bg-[#1e1e1e] border border-[#2d2d30] rounded p-2 text-[11px] font-mono placeholder:text-[#555] text-[#22c55e] outline-none leading-relaxed focus:border-yellow-500/50"
-                  />
-                </div>
+                  {/* Overlap integrity pre-check */}
+                  {overlapStats.total > 0 && (
+                    <div className="bg-amber-950/20 border border-amber-500/30 p-2.5 rounded-lg mb-3 text-[10.5px] font-sans flex items-start gap-2 text-amber-300">
+                      <span className="text-base select-none shrink-0">⚠️</span>
+                      <div className="space-y-1">
+                        <div className="font-bold font-mono text-[11px] uppercase tracking-wide">
+                          Integrity Alert: {overlapStats.total} Overlapping Members Detected in Layer Combination
+                        </div>
+                        <p className="text-zinc-400 text-[10px]/1.4">
+                          Your layer selection has <strong>{overlapStats.columnOverlaps} duplicate column spots</strong> and <strong>{overlapStats.beamOverlaps + overlapStats.collinearOverlaps} duplicate/collinear beam spans</strong>.
+                        </p>
+                      </div>
+                    </div>
+                  )}
 
-                <div className="flex gap-2 justify-end pt-1">
-                  <button 
-                    onClick={() => setDxfImportActive(false)}
-                    className="px-3 py-1.5 bg-[#27272a] hover:bg-[#3f3f46] text-white text-xs font-mono rounded transition-all cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button 
-                    onClick={() => handleAutoCADImport(dxfOutputFeed)}
-                    disabled={!dxfOutputFeed}
-                    className="px-4 py-1.5 bg-yellow-500 hover:bg-yellow-400 disabled:bg-[#333] disabled:text-[#888] text-black font-extrabold text-xs font-mono rounded transition-all flex items-center gap-1.5 shadow-lg shadow-yellow-950/20 cursor-pointer"
-                  >
-                    <span>⚡ Parse and Run GA Import</span>
-                  </button>
-                </div>
-              </div>
+                   {/* Selective members to import */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3 bg-[#1e1e22] border border-[#2d2d32] p-2.5 rounded-lg select-none">
+                    <label className="flex items-center gap-2 text-[10.5px] font-mono text-zinc-300 cursor-pointer">
+                      <input 
+                        type="checkbox"
+                        checked={importColumnsOption}
+                        onChange={(e) => setImportColumnsOption(e.target.checked)}
+                        className="accent-yellow-500 w-3.5 h-3.5 cursor-pointer"
+                      />
+                      <span>🧱 <strong>Import Columns</strong></span>
+                    </label>
+                    <label className="flex items-center gap-2 text-[10.5px] font-mono text-zinc-300 cursor-pointer">
+                      <input 
+                        type="checkbox"
+                        checked={importBeamsOption}
+                        onChange={(e) => setImportBeamsOption(e.target.checked)}
+                        className="accent-yellow-500 w-3.5 h-3.5 cursor-pointer"
+                      />
+                      <span>📏 <strong>Import Beams</strong></span>
+                    </label>
+                    <label className="flex items-center gap-2 text-[10.5px] font-mono text-zinc-300 cursor-pointer">
+                      <input 
+                        type="checkbox"
+                        checked={importGridsOption}
+                        onChange={(e) => setImportGridsOption(e.target.checked)}
+                        className="accent-yellow-500 w-3.5 h-3.5 cursor-pointer"
+                      />
+                      <span>🌐 <strong>Import Grids</strong></span>
+                    </label>
+                  </div>
+
+                  {/* Deduplication check */}
+                  <div className="flex items-center gap-2 mb-3 bg-[#1e1e22] border border-[#2d2d32] p-2.5 rounded-lg select-none">
+                    <input 
+                      type="checkbox"
+                      id="cad-auto-dedup"
+                      checked={autoDeduplicate}
+                      onChange={(e) => setAutoDeduplicate(e.target.checked)}
+                      className="accent-yellow-500 w-3.5 h-3.5 cursor-pointer"
+                    />
+                    <label htmlFor="cad-auto-dedup" className="text-[10.5px] font-mono text-zinc-300 cursor-pointer">
+                      🛡️ <strong>Auto-Deduplicate Members</strong> (Recommended: consolidates concentric pillars and collinear beam crossings)
+                    </label>
+                  </div>
+
+                  {/* Summary bar */}
+                  <div className="flex items-center justify-between bg-zinc-900/50 border border-zinc-800/80 p-3 rounded-lg mb-4 text-xs font-mono text-zinc-300">
+                    <div className="flex flex-wrap gap-x-4 gap-y-1">
+                      <div>
+                        Selected Columns: <strong className="text-yellow-400">{rawDxfColumns.filter(c => selectedColumnLayers.includes(c.layer)).length}</strong>
+                      </div>
+                      <div>
+                        Selected Beams: <strong className="text-yellow-400">{rawDxfLines.filter(l => selectedBeamLayers.includes(l.layer)).length}</strong>
+                      </div>
+                      <div>
+                        Auxiliary Grid Sources: <strong className="text-zinc-400">{rawDxfColumns.filter(c => selectedGridLayers.includes(c.layer)).length + rawDxfLines.filter(l => selectedGridLayers.includes(l.layer)).length} entities</strong>
+                      </div>
+                    </div>
+                    <div className="text-[10px] text-zinc-500">
+                      Auto-aligned tolerance: <strong>&lt;600mm</strong>
+                    </div>
+                  </div>
+
+                  <div className="flex gap-2 justify-between">
+                    <button 
+                      onClick={() => {
+                        setIsVerifyingLayers(false);
+                        setRawDxfColumns([]);
+                        setRawDxfLines([]);
+                        setDetectedLayers([]);
+                      }}
+                      className="px-3 py-1.5 bg-[#27272a] hover:bg-[#3f3f46] text-white text-xs font-mono rounded transition-all flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>← Back to Upload</span>
+                    </button>
+                    <div className="flex gap-2">
+                      <button 
+                        onClick={() => {
+                          setDxfImportActive(false);
+                          setIsVerifyingLayers(false);
+                        }}
+                        className="px-3 py-1.5 bg-[#1c1917] hover:bg-zinc-800 text-[#acacb1] hover:text-white text-xs font-mono rounded transition-all border border-zinc-800 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button 
+                        onClick={executeFinalDxfImport}
+                        disabled={selectedColumnLayers.length === 0 && selectedBeamLayers.length === 0}
+                        className="px-4 py-1.5 bg-yellow-500 hover:bg-yellow-400 disabled:bg-[#333] disabled:text-[#888] text-black font-extrabold text-xs font-mono rounded transition-all flex items-center gap-1.5 shadow-lg shadow-yellow-950/20 cursor-pointer"
+                      >
+                        <span>⚡ Apply Verified Layers</span>
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           )}
 
@@ -1793,9 +2876,6 @@ EOF`;
                       </div>
                       <button
                         onClick={() => {
-                          if (gridLines.filter(gl => gl.axis === "X").length <= 2) {
-                            return showAlert("Delete Denied", "Cannot delete. A minimum of 2 lines are required.");
-                          }
                           onUpdateGridLines(gridLines.filter(gl => gl.id !== g.id));
                         }}
                         className="text-red-400 hover:text-red-300 p-0.5 cursor-pointer"
@@ -1831,9 +2911,6 @@ EOF`;
                       </div>
                       <button
                         onClick={() => {
-                          if (gridLines.filter(gl => gl.axis === "Y").length <= 2) {
-                            return showAlert("Delete Denied", "Cannot delete. A minimum of 2 lines are required.");
-                          }
                           onUpdateGridLines(gridLines.filter(gl => gl.id !== g.id));
                         }}
                         className="text-red-400 hover:text-red-300 p-0.5 cursor-pointer"

@@ -385,32 +385,9 @@ export function designBeam(beam: Beam, sls: Slab[], gridLines: any[], mats: Mate
   let linkSpacing = beam.customLinkSpacing || 200; // standard spacing in Nigeria is 200mm c/c or 150mm near supports.
   let linkSize = beam.customLinkSize || 10; // Y10 standard size for beams in Nigeria, Y8 is also used.
   
-  if (!beam.customLinkSpacing && !beam.customLinkSize) {
-    if (v <= vc + 0.4) {
-      // Provide nominal shear stirrups (sheark links)
-      // Asv / sv = 0.4 * b / (0.95 * fyv)
-      const Asv_min = (0.4 * b * linkSpacing) / (0.95 * mats.fyv);
-      const linkArea = 2 * getBarArea(8); // double legged links e.g. Y8 links or Y10
-      if (linkArea >= Asv_min) {
-        linkSize = 8;
-        linkSpacing = 200;
-      } else {
-        linkSize = 10;
-        linkSpacing = 200;
-      }
-    } else if (v <= 0.8 * Math.sqrt(mats.fcu) && v <= 5.0) {
-      // Design links required
-      // Asv / sv = b * (v - vc) / (0.95 * fyv)
-      const reqAsvPerSv = (b * (v - vc)) / (0.95 * mats.fyv);
-      // Find matching link spacing
-      const y10LinkArea = 2 * getBarArea(10); // 157 mm²
-      linkSpacing = Math.floor(y10LinkArea / reqAsvPerSv);
-      if (linkSpacing > 300) linkSpacing = 250;
-      linkSpacing = Math.max(100, Math.min(linkSpacing, 250)); // cap spacing rules
-      linkSize = 10;
-    }
-  } else {
-    // Shear stress exceeds crushing limit
+  // Shear stress crushing limit check under BS 8110
+  const maxShearLimit = Math.min(5.0, 0.8 * Math.sqrt(mats.fcu));
+  if (v > maxShearLimit) {
     return {
       spanSelfWeight: parseFloat(selfWeight.toFixed(2)),
       wallLoad: parseFloat(wallLoad.toFixed(2)),
@@ -429,8 +406,34 @@ export function designBeam(beam: Beam, sls: Slab[], gridLines: any[], mats: Mate
       rebarWeightKg: 0,
       formworkArea: (2 * (h / 1000) + (b / 1000)) * span,
       status: "REDESIGN",
-      message: `Shear web capacity failure! Shear stress v (${v.toFixed(2)} N/mm²) exceeds limit. Increase beam depth context/width.`
+      message: `Shear web capacity failure! Shear stress v (${v.toFixed(2)} N/mm²) exceeds limit of ${maxShearLimit.toFixed(2)} N/mm². Increase beam depth or width.`
     };
+  }
+
+  if (!beam.customLinkSpacing && !beam.customLinkSize) {
+    if (v <= vc + 0.4) {
+      // Provide nominal shear stirrups (shear links)
+      // Asv / sv = 0.4 * b / (0.95 * fyv)
+      const Asv_min = (0.4 * b * linkSpacing) / (0.95 * mats.fyv);
+      const linkArea = 2 * getBarArea(8); // double legged links e.g. Y8 links or Y10
+      if (linkArea >= Asv_min) {
+        linkSize = 8;
+        linkSpacing = 200;
+      } else {
+        linkSize = 10;
+        linkSpacing = 200;
+      }
+    } else {
+      // Design links required
+      // Asv / sv = b * (v - vc) / (0.95 * fyv)
+      const reqAsvPerSv = (b * (v - vc)) / (0.95 * mats.fyv);
+      // Find matching link spacing
+      const y10LinkArea = 2 * getBarArea(10); // 157 mm²
+      linkSpacing = Math.floor(y10LinkArea / reqAsvPerSv);
+      if (linkSpacing > 300) linkSpacing = 250;
+      linkSpacing = Math.max(100, Math.min(linkSpacing, 250)); // cap spacing rules
+      linkSize = 10;
+    }
   }
 
   const linkStringDetails = `2-Legged Y${linkSize} @ ${Math.round(linkSpacing / 25) * 25} c/c`;
@@ -1068,14 +1071,14 @@ export function optimizeProjectWorkflow(project: Project): Project {
     // Check if passes current design
     let check = designSlab(updatedSlab, project.gridLines, project.materials);
     if (check.status === "PASS") {
-      return updatedSlab;
+      return { ...updatedSlab, calcResult: check };
     }
 
     // Try unsetting custom spacing overrides first
     let tempSlab = { ...slab, customBarSize: undefined, customBarSpacing: undefined };
     check = designSlab(tempSlab, project.gridLines, project.materials);
     if (check.status === "PASS") {
-      return tempSlab;
+      return { ...tempSlab, calcResult: check };
     }
 
     // Progressively increase thickness
@@ -1084,11 +1087,13 @@ export function optimizeProjectWorkflow(project: Project): Project {
       let trialSlab = { ...slab, thickness: t, customBarSize: undefined, customBarSpacing: undefined };
       let r = designSlab(trialSlab, project.gridLines, project.materials);
       if (r.status === "PASS") {
-        return trialSlab;
+        return { ...trialSlab, calcResult: r };
       }
     }
     // Fallback back to highest thickness option
-    return { ...slab, thickness: 300, customBarSize: undefined, customBarSpacing: undefined };
+    const finalSlab = { ...slab, thickness: 300, customBarSize: undefined, customBarSpacing: undefined };
+    const finalCheck = designSlab(finalSlab, project.gridLines, project.materials);
+    return { ...finalSlab, calcResult: finalCheck };
   });
 
   // 2. Optimize Beams next (relying on optimizedSlabs for tributary calculations)
@@ -1110,7 +1115,7 @@ export function optimizeProjectWorkflow(project: Project): Project {
     let updatedBeam = { ...beam };
     let check = designBeam(updatedBeam, optimizedSlabs, project.gridLines, project.materials);
     if (check.status === "PASS") {
-      return updatedBeam;
+      return { ...updatedBeam, calcResult: check };
     }
 
     // Try removing custom rebar/link overrides
@@ -1123,7 +1128,7 @@ export function optimizeProjectWorkflow(project: Project): Project {
     };
     check = designBeam(tempBeam, optimizedSlabs, project.gridLines, project.materials);
     if (check.status === "PASS") {
-      return tempBeam;
+      return { ...tempBeam, calcResult: check };
     }
 
     // Iterate through larger target dimensions
@@ -1142,7 +1147,7 @@ export function optimizeProjectWorkflow(project: Project): Project {
       };
       let r = designBeam(trialBeam, optimizedSlabs, project.gridLines, project.materials);
       if (r.status === "PASS") {
-        return trialBeam;
+        return { ...trialBeam, calcResult: r };
       }
     }
 
@@ -1161,12 +1166,13 @@ export function optimizeProjectWorkflow(project: Project): Project {
         };
         let r = designBeam(trialBeam, optimizedSlabs, project.gridLines, project.materials);
         if (r.status === "PASS") {
-          return trialBeam;
+          return { ...trialBeam, calcResult: r };
         }
       }
     }
     
-    return updatedBeam;
+    const finalCheck = designBeam(updatedBeam, optimizedSlabs, project.gridLines, project.materials);
+    return { ...updatedBeam, calcResult: finalCheck };
   });
 
   // 3. Optimize Columns last (which collect tributary parameters from both active and upper level layout)
@@ -1186,14 +1192,14 @@ export function optimizeProjectWorkflow(project: Project): Project {
     let updatedCol = { ...col };
     let check = designColumn(updatedCol, optimizedBeams, optimizedSlabs, project.gridLines, project.materials, project.columns, project.levels);
     if (check.status === "PASS") {
-      return updatedCol;
+      return { ...updatedCol, calcResult: check };
     }
 
     // Try unsetting custom rebar overrides
     let tempCol = { ...col, customBarSize: undefined, customBarCount: undefined };
     check = designColumn(tempCol, optimizedBeams, optimizedSlabs, project.gridLines, project.materials, project.columns, project.levels);
     if (check.status === "PASS") {
-      return tempCol;
+      return { ...tempCol, calcResult: check };
     }
 
     // Loop through standard larger options
@@ -1204,7 +1210,7 @@ export function optimizeProjectWorkflow(project: Project): Project {
       let trialCol = { ...col, width: opt.w, depth: opt.d, customBarSize: undefined, customBarCount: undefined };
       let r = designColumn(trialCol, optimizedBeams, optimizedSlabs, project.gridLines, project.materials, project.columns, project.levels);
       if (r.status === "PASS") {
-        return trialCol;
+        return { ...trialCol, calcResult: r };
       }
     }
 
@@ -1215,12 +1221,13 @@ export function optimizeProjectWorkflow(project: Project): Project {
         let trialCol = { ...col, width: opt.w, depth: opt.d, customBarSize: undefined, customBarCount: undefined };
         let r = designColumn(trialCol, optimizedBeams, optimizedSlabs, project.gridLines, project.materials, project.columns, project.levels);
         if (r.status === "PASS") {
-          return trialCol;
+          return { ...trialCol, calcResult: r };
         }
       }
     }
 
-    return updatedCol;
+    const finalCheck = designColumn(updatedCol, optimizedBeams, optimizedSlabs, project.gridLines, project.materials, project.columns, project.levels);
+    return { ...updatedCol, calcResult: finalCheck };
   });
 
   // 4. Optimize Pad Footings (on foundation level or base columns)
@@ -1236,7 +1243,7 @@ export function optimizeProjectWorkflow(project: Project): Project {
     let updatedCol = { ...col };
     let fdnCheck = designFooting(updatedCol, optimizedBeams, optimizedSlabs, project.gridLines, project.materials, optimizedColumns, project.levels);
     if (fdnCheck.status === "PASS") {
-      return updatedCol;
+      return { ...updatedCol, calcResult: col.calcResult }; // Keep the column calcResult
     }
 
     // Try unsetting custom footing properties first to let standard check auto-calculate passing ones
@@ -1254,7 +1261,8 @@ export function optimizeProjectWorkflow(project: Project): Project {
         customFootingWidth: fdnCheck.width,
         customFootingThickness: fdnCheck.thickness,
         customFootingBarSize: fdnCheck.barSize,
-        customFootingBarSpacing: fdnCheck.barSpacing
+        customFootingBarSpacing: fdnCheck.barSpacing,
+        calcResult: col.calcResult // Keep the column calcResult
       };
     }
 
@@ -1279,7 +1287,8 @@ export function optimizeProjectWorkflow(project: Project): Project {
             customFootingWidth: checkF.width,
             customFootingThickness: checkF.thickness,
             customFootingBarSize: checkF.barSize,
-            customFootingBarSpacing: checkF.barSpacing
+            customFootingBarSpacing: checkF.barSpacing,
+            calcResult: col.calcResult // Keep the column calcResult
           };
           solved = true;
           break;
@@ -1296,5 +1305,137 @@ export function optimizeProjectWorkflow(project: Project): Project {
     slabs: optimizedSlabs,
     beams: optimizedBeams,
     columns: optimizedColumnsWithFootings
+  };
+}
+
+/**
+ * Sanitizes project elements (columns, beams, slabs, grids, levels) to prevent duplicate IDs
+ * and structurally overlapping duplicates (e.g. columns on the exact same coordinate and level).
+ */
+export function sanitizeProject(project: Project): Project {
+  if (!project) return project;
+
+  // 1. Sanitize Grid Lines
+  const gridLines = project.gridLines || [];
+  const seenGridIds = new Set<string>();
+  const uniqueGridLines: typeof gridLines = [];
+  gridLines.forEach(g => {
+    if (g && g.id && !seenGridIds.has(g.id)) {
+      seenGridIds.add(g.id);
+      uniqueGridLines.push(g);
+    }
+  });
+
+  // 2. Sanitize Levels
+  const levels = project.levels || [];
+  const seenLevelIds = new Set<string>();
+  const uniqueLevels: typeof levels = [];
+  levels.forEach(l => {
+    if (l && l.id && !seenLevelIds.has(l.id)) {
+      seenLevelIds.add(l.id);
+      uniqueLevels.push(l);
+    }
+  });
+
+  // 3. Sanitize Columns
+  // Duplicate if: same level, same gridXId, same gridYId
+  const columns = project.columns || [];
+  const seenColPositions = new Set<string>();
+  const uniqueColumns: typeof columns = [];
+  
+  columns.forEach(c => {
+    if (!c) return;
+    const lvl = c.levelId || "lvl_ground";
+    const posKey = `${lvl}_${c.gridXId}_${c.gridYId}`;
+    if (!seenColPositions.has(posKey)) {
+      seenColPositions.add(posKey);
+      uniqueColumns.push(c);
+    }
+  });
+
+  // Ensure ALL column IDs are unique
+  const seenColIds = new Set<string>();
+  const finalColumns = uniqueColumns.map((c, idx) => {
+    if (!c.id || seenColIds.has(c.id)) {
+      const newId = `col_sanit_${Date.now()}_${idx}_${Math.floor(Math.random() * 1000000)}`;
+      seenColIds.add(newId);
+      return { ...c, id: newId };
+    } else {
+      seenColIds.add(c.id);
+      return c;
+    }
+  });
+
+  // 4. Sanitize Beams
+  // Duplicate if: same level, same endpoints
+  const beams = project.beams || [];
+  const seenBeamPositions = new Set<string>();
+  const uniqueBeams: typeof beams = [];
+
+  beams.forEach(b => {
+    if (!b) return;
+    const lvl = b.levelId || "lvl_ground";
+    const endpts = [
+      `${b.startGridXId}_${b.startGridYId}`,
+      `${b.endGridXId}_${b.endGridYId}`
+    ].sort();
+    const posKey = `${lvl}_${endpts[0]}_${endpts[1]}`;
+    if (!seenBeamPositions.has(posKey)) {
+      seenBeamPositions.add(posKey);
+      uniqueBeams.push(b);
+    }
+  });
+
+  // Ensure ALL beam IDs are unique
+  const seenBeamIds = new Set<string>();
+  const finalBeams = uniqueBeams.map((b, idx) => {
+    if (!b.id || seenBeamIds.has(b.id)) {
+      const newId = `beam_sanit_${Date.now()}_${idx}_${Math.floor(Math.random() * 1000000)}`;
+      seenBeamIds.add(newId);
+      return { ...b, id: newId };
+    } else {
+      seenBeamIds.add(b.id);
+      return b;
+    }
+  });
+
+  // 5. Sanitize Slabs
+  // Duplicate if: same level, same bounds
+  const slabs = project.slabs || [];
+  const seenSlabPositions = new Set<string>();
+  const uniqueSlabs: typeof slabs = [];
+
+  slabs.forEach(s => {
+    if (!s) return;
+    const lvl = s.levelId || "lvl_ground";
+    const xBounds = [s.gridX1Id, s.gridX2Id].sort();
+    const yBounds = [s.gridY1Id, s.gridY2Id].sort();
+    const posKey = `${lvl}_${xBounds[0]}_${xBounds[1]}_${yBounds[0]}_${yBounds[1]}`;
+    if (!seenSlabPositions.has(posKey)) {
+      seenSlabPositions.add(posKey);
+      uniqueSlabs.push(s);
+    }
+  });
+
+  // Ensure ALL slab IDs are unique
+  const seenSlabIds = new Set<string>();
+  const finalSlabs = uniqueSlabs.map((s, idx) => {
+    if (!s.id || seenSlabIds.has(s.id)) {
+      const newId = `slab_sanit_${Date.now()}_${idx}_${Math.floor(Math.random() * 1000000)}`;
+      seenSlabIds.add(newId);
+      return { ...s, id: newId };
+    } else {
+      seenSlabIds.add(s.id);
+      return s;
+    }
+  });
+
+  return {
+    ...project,
+    gridLines: uniqueGridLines,
+    levels: uniqueLevels.length > 0 ? uniqueLevels : project.levels,
+    columns: finalColumns,
+    beams: finalBeams,
+    slabs: finalSlabs
   };
 }
