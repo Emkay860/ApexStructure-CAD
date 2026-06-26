@@ -31,119 +31,111 @@ const splitBeamsBySupports = (beams: Beam[], columns: Column[], grids: GridLine[
   const getCoord = (gridId: string) => grids.find(g => g.id === gridId)?.coord ?? 0;
   const resultBeams: Beam[] = [];
 
-  const columnIntersections = new Set<string>();
+  // Gather all unique support coordinates (columns and other beam ends) on this level
+  const candidateMap = new Map<string, { x: number; y: number; gridXId: string; gridYId: string }>();
+
   columns.forEach(c => {
-    columnIntersections.add(`${c.gridXId}_${c.gridYId}`);
+    const cx = getCoord(c.gridXId);
+    const cy = getCoord(c.gridYId);
+    const key = `${c.gridXId}_${c.gridYId}`;
+    candidateMap.set(key, { x: cx, y: cy, gridXId: c.gridXId, gridYId: c.gridYId });
   });
 
-  const beamEndpoints = new Set<string>();
   beams.forEach(b => {
-    beamEndpoints.add(`${b.startGridXId}_${b.startGridYId}`);
-    beamEndpoints.add(`${b.endGridXId}_${b.endGridYId}`);
+    const sX = getCoord(b.startGridXId);
+    const sY = getCoord(b.startGridYId);
+    const eX = getCoord(b.endGridXId);
+    const eY = getCoord(b.endGridYId);
+    candidateMap.set(`${b.startGridXId}_${b.startGridYId}`, { x: sX, y: sY, gridXId: b.startGridXId, gridYId: b.startGridYId });
+    candidateMap.set(`${b.endGridXId}_${b.endGridYId}`, { x: eX, y: eY, gridXId: b.endGridXId, gridYId: b.endGridYId });
   });
 
-  beams.forEach((beam, bIdx) => {
-    const isH = beam.startGridYId === beam.endGridYId;
-    const isV = beam.startGridXId === beam.endGridXId;
+  const candidates = Array.from(candidateMap.values());
 
-    if (isH) {
-      const yId = beam.startGridYId;
-      const sXCoord = getCoord(beam.startGridXId);
-      const eXCoord = getCoord(beam.endGridXId);
-      const minX = Math.min(sXCoord, eXCoord);
-      const maxX = Math.max(sXCoord, eXCoord);
+  beams.forEach((beam) => {
+    const xA = getCoord(beam.startGridXId);
+    const yA = getCoord(beam.startGridYId);
+    const xB = getCoord(beam.endGridXId);
+    const yB = getCoord(beam.endGridYId);
 
-      const xGrids = grids.filter(g => g.axis === "X");
-      const intermediateXGrids = xGrids.filter(g => {
-        const coord = g.coord;
-        if (coord <= minX + 0.05 || coord >= maxX - 0.05) return false;
-        const key = `${g.id}_${yId}`;
-        return columnIntersections.has(key) || beamEndpoints.has(key);
-      });
+    const dx = xB - xA;
+    const dy = yB - yA;
+    const L = Math.sqrt(dx * dx + dy * dy);
 
-      if (intermediateXGrids.length > 0) {
-        const startX = sXCoord;
-        const sortedGrids = [...intermediateXGrids].sort((a, b) => {
-          const distA = Math.abs(a.coord - startX);
-          const distB = Math.abs(b.coord - startX);
-          return distA - distB;
-        });
+    if (L < 0.1) {
+      resultBeams.push(beam);
+      return;
+    }
 
-        let currentStartXId = beam.startGridXId;
-        sortedGrids.forEach((midGrid, segmentIdx) => {
-          const length = Math.abs(getCoord(midGrid.id) - getCoord(currentStartXId));
-          resultBeams.push({
-            ...beam,
-            id: `${beam.id}_split_${segmentIdx}_${Date.now()}`,
-            name: `${beam.name}.${segmentIdx + 1}`,
-            startGridXId: currentStartXId,
-            endGridXId: midGrid.id,
-            spanLength: length > 0.1 ? length : 0.5
-          });
-          currentStartXId = midGrid.id;
-        });
+    // Find all candidates that lie on this segment
+    const splitPoints: { x: number; y: number; gridXId: string; gridYId: string; t: number }[] = [];
 
-        const finalLength = Math.abs(getCoord(beam.endGridXId) - getCoord(currentStartXId));
+    candidates.forEach(p => {
+      // Avoid splitting at the beam's own endpoints
+      if ((p.gridXId === beam.startGridXId && p.gridYId === beam.startGridYId) ||
+          (p.gridXId === beam.endGridXId && p.gridYId === beam.endGridYId)) {
+        return;
+      }
+
+      // 1. Distance from point P to infinite line AB
+      const cross = dy * p.x - dx * p.y + xB * yA - yB * xA;
+      const dist = Math.abs(cross) / L;
+
+      // 15cm tolerance to catch columns placed slightly off or with different snaps
+      if (dist < 0.15) {
+        // 2. Projection ratio along the segment AB
+        const dot = (p.x - xA) * dx + (p.y - yA) * dy;
+        const t = dot / (L * L);
+
+        // Must be strictly between the endpoints A and B
+        if (t > 0.01 && t < 0.99) {
+          splitPoints.push({ ...p, t });
+        }
+      }
+    });
+
+    if (splitPoints.length > 0) {
+      // Sort split points by projection ratio t from start (0) to end (1)
+      splitPoints.sort((a, b) => a.t - b.t);
+
+      let prevXId = beam.startGridXId;
+      let prevYId = beam.startGridYId;
+
+      splitPoints.forEach((pt, segmentIdx) => {
+        const segDx = getCoord(pt.gridXId) - getCoord(prevXId);
+        const segDy = getCoord(pt.gridYId) - getCoord(prevYId);
+        const segLength = Math.sqrt(segDx * segDx + segDy * segDy);
+
         resultBeams.push({
           ...beam,
-          id: `${beam.id}_split_final_${Date.now()}`,
-          name: `${beam.name}.${sortedGrids.length + 1}`,
-          startGridXId: currentStartXId,
-          endGridXId: beam.endGridXId,
-          spanLength: finalLength > 0.1 ? finalLength : 0.5
+          id: `${beam.id}_split_${segmentIdx}_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
+          name: `${beam.name}.${segmentIdx + 1}`,
+          startGridXId: prevXId,
+          startGridYId: prevYId,
+          endGridXId: pt.gridXId,
+          endGridYId: pt.gridYId,
+          spanLength: segLength > 0.1 ? segLength : 0.5
         });
-      } else {
-        resultBeams.push(beam);
-      }
-    } else if (isV) {
-      const xId = beam.startGridXId;
-      const sYCoord = getCoord(beam.startGridYId);
-      const eYCoord = getCoord(beam.endGridYId);
-      const minY = Math.min(sYCoord, eYCoord);
-      const maxY = Math.max(sYCoord, eYCoord);
 
-      const yGrids = grids.filter(g => g.axis === "Y");
-      const intermediateYGrids = yGrids.filter(g => {
-        const coord = g.coord;
-        if (coord <= minY + 0.05 || coord >= maxY - 0.05) return false;
-        const key = `${xId}_${g.id}`;
-        return columnIntersections.has(key) || beamEndpoints.has(key);
+        prevXId = pt.gridXId;
+        prevYId = pt.gridYId;
       });
 
-      if (intermediateYGrids.length > 0) {
-        const startY = sYCoord;
-        const sortedGrids = [...intermediateYGrids].sort((a, b) => {
-          const distA = Math.abs(a.coord - startY);
-          const distB = Math.abs(b.coord - startY);
-          return distA - distB;
-        });
+      // Add final segment
+      const finalDx = getCoord(beam.endGridXId) - getCoord(prevXId);
+      const finalDy = getCoord(beam.endGridYId) - getCoord(prevYId);
+      const finalLength = Math.sqrt(finalDx * finalDx + finalDy * finalDy);
 
-        let currentStartYId = beam.startGridYId;
-        sortedGrids.forEach((midGrid, segmentIdx) => {
-          const length = Math.abs(getCoord(midGrid.id) - getCoord(currentStartYId));
-          resultBeams.push({
-            ...beam,
-            id: `${beam.id}_split_${segmentIdx}_${Date.now()}`,
-            name: `${beam.name}.${segmentIdx + 1}`,
-            startGridYId: currentStartYId,
-            endGridYId: midGrid.id,
-            spanLength: length > 0.1 ? length : 0.5
-          });
-          currentStartYId = midGrid.id;
-        });
-
-        const finalLength = Math.abs(getCoord(beam.endGridYId) - getCoord(currentStartYId));
-        resultBeams.push({
-          ...beam,
-          id: `${beam.id}_split_final_${Date.now()}`,
-          name: `${beam.name}.${sortedGrids.length + 1}`,
-          startGridYId: currentStartYId,
-          endGridYId: beam.endGridYId,
-          spanLength: finalLength > 0.1 ? finalLength : 0.5
-        });
-      } else {
-        resultBeams.push(beam);
-      }
+      resultBeams.push({
+        ...beam,
+        id: `${beam.id}_split_final_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
+        name: `${beam.name}.${splitPoints.length + 1}`,
+        startGridXId: prevXId,
+        startGridYId: prevYId,
+        endGridXId: beam.endGridXId,
+        endGridYId: beam.endGridYId,
+        spanLength: finalLength > 0.1 ? finalLength : 0.5
+      });
     } else {
       resultBeams.push(beam);
     }

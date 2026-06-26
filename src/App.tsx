@@ -767,7 +767,10 @@ All members are now fully passing BS 8110 safety limits with optimized, professi
         });
 
         if (activeLevelId === levelId) {
-          setActiveLevelId(recalculatedLevels[0].id);
+          const fallbackLvl = recalculatedLevels.find(l => l.id === "lvl_ground") || 
+                              recalculatedLevels.find(l => l.id !== "lvl_foundation") || 
+                              recalculatedLevels[0];
+          setActiveLevelId(fallbackLvl.id);
         }
 
         saveCoreProjectUpdate({
