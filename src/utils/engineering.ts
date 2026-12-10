@@ -438,6 +438,29 @@ export function designBeam(beam: Beam, sls: Slab[], gridLines: any[], mats: Mate
 
   const linkStringDetails = `2-Legged Y${linkSize} @ ${Math.round(linkSpacing / 25) * 25} c/c`;
 
+  if (As_prov < As_req) {
+    return {
+      spanSelfWeight: parseFloat(selfWeight.toFixed(2)),
+      wallLoad: parseFloat(wallLoad.toFixed(2)),
+      slabTributaryLoad: parseFloat((slabGkContribution + slabQkContribution).toFixed(2)),
+      totalDesignLoad: parseFloat(w_uls.toFixed(2)),
+      maxBendingMoment: parseFloat(maxMoment.toFixed(2)),
+      maxShearForce: parseFloat(maxShear.toFixed(2)),
+      effectiveDepth: Math.round(d),
+      kValue: parseFloat(K.toFixed(3)),
+      leverArm: Math.round(z),
+      reqSteelAreaMain: parseFloat(As_req.toFixed(0)),
+      provSteelAreaMidSpan: provSteelMidSpan,
+      provSteelAreaSupport: provSteelSupport,
+      linkDetails: linkStringDetails,
+      concreteVolume: parseFloat((b * h * span * 1e-6).toFixed(3)),
+      rebarWeightKg: 0,
+      formworkArea: parseFloat(((2 * h / 1000 + b / 1000) * span).toFixed(2)),
+      status: "REDESIGN",
+      message: `Main reinforcement is insufficient: provided ${As_prov.toFixed(0)} mm² is less than required ${As_req.toFixed(0)} mm². Increase bar size or count.`
+    };
+  }
+
   // Quantities computations
   const bM = b / 1000;
   const hM = h / 1000;
