@@ -862,9 +862,10 @@ Automated sizing is complete. Review every result and confirm the design basis, 
           date: new Date().toISOString().slice(0, 10),
           buildingType: BuildingType.RESIDENTIAL,
           gridLines: DEFAULT_GRID_LINES,
-          columns: DEFAULT_COLUMNS,
-          beams: DEFAULT_BEAMS,
-          slabs: DEFAULT_SLABS,
+          levels: DEFAULT_LEVELS,
+          columns: DEFAULT_COLUMNS.map(column => ({ ...column, levelId: "lvl_ground" })),
+          beams: DEFAULT_BEAMS.map(beam => ({ ...beam, levelId: "lvl_ground" })),
+          slabs: DEFAULT_SLABS.map(slab => ({ ...slab, levelId: "lvl_ground" })),
           materials: DEFAULT_MATERIALS,
           rates: DEFAULT_MARKET_RATES
         };
