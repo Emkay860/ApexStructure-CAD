@@ -763,6 +763,7 @@ export default function CADCanvas({
         const dxfLines = text.split(/\r?\n/).map(l => l.trim());
         
         let currentEntity: string | null = null;
+        let currentEntityIsPaperSpace = false;
         let currentLayer = "0";
         let verticesX: number[] = [];
         let verticesY: number[] = [];
@@ -777,6 +778,20 @@ export default function CADCanvas({
 
         const commitEntity = () => {
           if (!currentEntity) return;
+
+          // Paper-space entities are sheet layout graphics, not building geometry.
+          if (currentEntityIsPaperSpace) {
+            currentEntity = null;
+            currentEntityIsPaperSpace = false;
+            currentLayer = "0";
+            verticesX = [];
+            verticesY = [];
+            singleX = null;
+            singleY = null;
+            singleX2 = null;
+            singleY2 = null;
+            return;
+          }
 
           const layer = currentLayer.trim() || "0";
           if (layer) {
@@ -832,6 +847,7 @@ export default function CADCanvas({
 
           // Reset entity variables
           currentEntity = null;
+          currentEntityIsPaperSpace = false;
           currentLayer = "0";
           verticesX = [];
           verticesY = [];
@@ -861,8 +877,11 @@ export default function CADCanvas({
           if (parsedCode === 0) {
             commitEntity();
             currentEntity = line.toUpperCase().trim();
+            currentEntityIsPaperSpace = false;
           } else {
-            if (parsedCode === 8) {
+            if (parsedCode === 67) {
+              currentEntityIsPaperSpace = line.trim() === "1";
+            } else if (parsedCode === 8) {
               currentLayer = line.trim();
               if (currentLayer) {
                 allDxfLayers.add(currentLayer);
