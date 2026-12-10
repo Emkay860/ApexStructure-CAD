@@ -726,21 +726,21 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
   const [cadBackground, setCadBackground] = useState<"cad" | "paper">("paper");
 
   // Interactive Title Block customizable field states
-  const [titleBlockClient, setTitleBlockClient] = useState<string>(() => project.client || "MR. ABDULRASHEED NUNU");
-  const [titleBlockClientSub, setTitleBlockClientSub] = useState<string>(() => project.location || "76 BABATUNDE IDIAGBON, TANKE, ILORIN.");
-  const [titleBlockProject, setTitleBlockProject] = useState<string>(() => project.name || "COMMERCIAL BUILDING");
-  const [titleBlockCompany, setTitleBlockCompany] = useState<string>("EVOLACE INFRATECH");
-  const [titleBlockAddress, setTitleBlockAddress] = useState<string>("15, Abikan Estate, Ilorin, Kwara State");
-  const [titleBlockPhone, setTitleBlockPhone] = useState<string>("TEL. 0802 529 5988");
-  const [titleBlockEmail, setTitleBlockEmail] = useState<string>("evolaceinfatech@gmail.com");
-  const [titleBlockDesignedBy, setTitleBlockDesignedBy] = useState<string>("Toyyib Yusuf");
-  const [titleBlockCheckedBy, setTitleBlockCheckedBy] = useState<string>("Abdulmuhaymin Olalekan");
-  const [titleBlockDate, setTitleBlockDate] = useState<string>("MAY, 2022");
+  const [titleBlockClient, setTitleBlockClient] = useState<string>(() => project.client || "Demo Client");
+  const [titleBlockClientSub, setTitleBlockClientSub] = useState<string>(() => project.location || "Sample Site, Nigeria (Demo)");
+  const [titleBlockProject, setTitleBlockProject] = useState<string>(() => project.name || "Sample RC Frame (Demo)");
+  const [titleBlockCompany, setTitleBlockCompany] = useState<string>("");
+  const [titleBlockAddress, setTitleBlockAddress] = useState<string>("");
+  const [titleBlockPhone, setTitleBlockPhone] = useState<string>("");
+  const [titleBlockEmail, setTitleBlockEmail] = useState<string>("");
+  const [titleBlockDesignedBy, setTitleBlockDesignedBy] = useState<string>("");
+  const [titleBlockCheckedBy, setTitleBlockCheckedBy] = useState<string>("");
+  const [titleBlockDate, setTitleBlockDate] = useState<string>("");
   const [titleBlockScale, setTitleBlockScale] = useState<string>("NTS");
   const [titleBlockStartPage, setTitleBlockStartPage] = useState<number>(5);
   const [titleBlockRevisions, setTitleBlockRevisions] = useState<Array<{ date: string; desc: string; aprvd: string }>>([
-    { date: "MAY, 2022", desc: "ISSUED FOR CONSTRUCTION", aprvd: "T.Y." },
-    { date: "JUN, 2022", desc: "ENGINEERING REVIEW APPROVED", aprvd: "A.O." },
+    { date: "", desc: "", aprvd: "" },
+    { date: "", desc: "", aprvd: "" },
     { date: "", desc: "", aprvd: "" },
     { date: "", desc: "", aprvd: "" },
     { date: "", desc: "", aprvd: "" },
@@ -753,7 +753,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
   const [coverSubHeader, setCoverSubHeader] = useState<string>("STRUCTURAL WORKING DRAWING");
   const [coverMainSubtitle, setCoverMainSubtitle] = useState<string>("STRUCTURAL REBAR DETAILS & SCHEMATICS");
   const [coverStdText, setCoverStdText] = useState<string>("BS 8110 STRUCTURAL CONCRETE STANDARD");
-  const [coverCorpText, setCoverCorpText] = useState<string>("EVOLACE INFRATECH DESIGN CODES");
+  const [coverCorpText, setCoverCorpText] = useState<string>("");
 
   useEffect(() => {
     if (onUpdateProject) {
@@ -899,48 +899,36 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
     });
   };
 
-  const loadEvolacePreset = () => {
-    setTitleBlockClient("MR. ABDULRASHEED NUNU");
-    setTitleBlockClientSub("76 BABATUNDE IDIAGBON, TANKE, ILORIN.");
-    setTitleBlockProject("COMMERCIAL BUILDING");
-    setTitleBlockCompany("EVOLACE INFRATECH");
-    setTitleBlockAddress("15, Abikan Estate, Ilorin, Kwara State");
-    setTitleBlockPhone("TEL. 0802 529 5988");
-    setTitleBlockEmail("evolaceinfatech@gmail.com");
-    setTitleBlockDesignedBy("Toyyib Yusuf");
-    setTitleBlockCheckedBy("Abdulmuhaymin Olalekan");
-    setTitleBlockDate("MAY, 2022");
+  const loadDemoTitleBlockPreset = () => {
+    setTitleBlockClient(project.client || "Demo Client");
+    setTitleBlockClientSub(project.location || "Sample Site, Nigeria (Demo)");
+    setTitleBlockProject(project.name || "Sample RC Frame (Demo)");
+    setTitleBlockCompany("Sample Design Office");
+    setTitleBlockAddress("Sample address, Nigeria");
+    setTitleBlockPhone("");
+    setTitleBlockEmail("");
+    setTitleBlockDesignedBy("Design Engineer");
+    setTitleBlockCheckedBy("Reviewer (not specified)");
+    setTitleBlockDate("");
     setTitleBlockScale("NTS");
-    setTitleBlockStartPage(5);
-    setTitleBlockRevisions([
-      { date: "MAY, 2022", desc: "ISSUED FOR CONSTRUCTION", aprvd: "T.Y." },
-      { date: "JUN, 2022", desc: "ENGINEERING REVIEW APPROVED", aprvd: "A.O." },
-      { date: "", desc: "", aprvd: "" },
-      { date: "", desc: "", aprvd: "" },
-      { date: "", desc: "", aprvd: "" },
-    ]);
+    setTitleBlockStartPage(1);
+    setTitleBlockRevisions(Array.from({ length: 5 }, () => ({ date: "", desc: "", aprvd: "" })));
   };
 
-  const loadApexPreset = () => {
-    setTitleBlockClient("DR. AMINU KABIRU");
-    setTitleBlockClientSub("KANO METROPOLIS, NIGERIA");
-    setTitleBlockProject("RESIDENTIAL COMPLEX FLATS");
-    setTitleBlockCompany("APEX ENGINEERING GROUP");
-    setTitleBlockAddress("Plot 104, Ring Road, Kano");
-    setTitleBlockPhone("TEL. 0803 700 8000");
-    setTitleBlockEmail("contact@apexeng.com");
-    setTitleBlockDesignedBy("Aminu K.");
-    setTitleBlockCheckedBy("Yusuf T.");
-    setTitleBlockDate("OCT, 2024");
-    setTitleBlockScale("1:50");
+  const loadActiveProjectTitleBlock = () => {
+    setTitleBlockClient(project.client || "");
+    setTitleBlockClientSub(project.location || "");
+    setTitleBlockProject(project.name || "");
+    setTitleBlockCompany("");
+    setTitleBlockAddress("");
+    setTitleBlockPhone("");
+    setTitleBlockEmail("");
+    setTitleBlockDesignedBy(project.designedBy || "");
+    setTitleBlockCheckedBy(project.checkedBy || "");
+    setTitleBlockDate(project.date || "");
+    setTitleBlockScale("NTS");
     setTitleBlockStartPage(1);
-    setTitleBlockRevisions([
-      { date: "OCT, 2024", desc: "INITIAL DRAFTING", aprvd: "A.K." },
-      { date: "NOV, 2024", desc: "STRUCTURAL APPROVED", aprvd: "Y.T." },
-      { date: "", desc: "", aprvd: "" },
-      { date: "", desc: "", aprvd: "" },
-      { date: "", desc: "", aprvd: "" },
-    ]);
+    setTitleBlockRevisions(Array.from({ length: 5 }, () => ({ date: "", desc: "", aprvd: "" })));
   };
 
   const clearAllFields = () => {
@@ -1485,7 +1473,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
     }
   };
 
-  // Reusable Elegant Title Block following the exact style of EVOLACE INFRATECH in ga.pdf
+  // Reusable editable drawing title block with generic project fields
   const renderCADTitleBlock = (dwgTitle: string, pageNo: string, isCadView: boolean) => {
     const isDark = isCadView && (cadBackground === "cad");
     const borderStyle = isDark ? "border-cyan-500/30" : "border-slate-800";
@@ -1530,7 +1518,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
             <span className="text-[6.5px] font-bold text-gray-500 uppercase block select-none leading-none">CLIENT :</span>
             <div className="flex-1 flex flex-col justify-center leading-tight">
               <strong className={`text-[9.5px] font-extrabold uppercase block tracking-wide ${textWhite} truncate`}>
-                {titleBlockClient || "MR. ABDULRASHEED NUNU"}
+                {titleBlockClient || "DEMO CLIENT"}
               </strong>
               {titleBlockClientSub && (
                 <span className={`text-[6px] block truncate font-medium ${isDark ? "text-zinc-400" : "text-zinc-500"} mt-0.5 uppercase`}>
@@ -1713,7 +1701,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
                         titleBlockClientSub,
                         setTitleBlockClientSub,
                         "text-sm tracking-widest text-[#64748b] uppercase font-mono max-w-xl mx-auto font-extrabold",
-                        "76 BABATUNDE IDIAGBON, TANKE, ILORIN KWARA STATE."
+                        "SAMPLE SITE, NIGERIA"
                       )}
                     </>
                   );
@@ -1775,7 +1763,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
                             coverCorpText,
                             setCoverCorpText,
                             "text-left",
-                            "EVOLACE INFRATECH DESIGN CODES"
+                            "DESIGN OFFICE / PROJECT STANDARD"
                           )}
                         </div>
                       </div>
@@ -1815,7 +1803,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
                             titleBlockClient,
                             setTitleBlockClient,
                             "font-bold uppercase tracking-wide text-zinc-400 text-left",
-                            "MR. ABDULRASHEED NUNU"
+                            "DEMO CLIENT"
                           )}
                         </div>
                       </div>
@@ -1826,7 +1814,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
                             titleBlockCompany,
                             setTitleBlockCompany,
                             "font-extrabold uppercase tracking-wide text-cyan-400 text-right",
-                            "EVOLACE INFRATECH"
+                            "SAMPLE DESIGN OFFICE"
                           )}
                         </div>
                         <div className="text-[9px] text-[#88888b] leading-tight flex justify-end">
@@ -1834,7 +1822,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
                             titleBlockAddress,
                             setTitleBlockAddress,
                             "text-[9.5px] text-[#88888b] text-right max-w-xs",
-                            "15, Abikan Estate, Ilorin. 0802 529 5988"
+                            "Sample address, Nigeria"
                           )}
                         </div>
                       </div>
@@ -3622,7 +3610,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
                               <g transform="translate(180, 310)" opacity="0.8">
                                 <rect x="-60" y="-12" width="120" height="24" fill={isCad ? "#141c2c" : "#f1f5f9"} stroke={rebarS} strokeWidth="1" rx="4" />
                                 <text x="0" y="-3" fill={rebarS} fontSize="5" fontWeight="black" textAnchor="middle">BS 8110 DETAILED</text>
-                                <text x="0" y="5" fill={fontC} fontSize="4" fontWeight="bold" textAnchor="middle">APPROVED BY ROYAL REGISTRY</text>
+                                <text x="0" y="5" fill={fontC} fontSize="4" fontWeight="bold" textAnchor="middle">DEMO OUTPUT · NOT AN APPROVAL</text>
                               </g>
                             </g>
                           </>
@@ -3760,7 +3748,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
                       const cx2_s = ex - px * halfW;
                       const cy2_s = ey - py * halfW;
 
-                      // Professional naming prefix like in Lekki standard blueprint: FLR BM. 1, 2, ...
+                      // Professional drawing naming prefix: FLR BM. 1, 2, ...
                       const beamLabel = bm.name?.replace(/^B-?/i, "FLR BM. ") || bm.name || "FLR BM";
 
                       const angle = Math.atan2(dy, dx) * (180 / Math.PI);
@@ -3860,7 +3848,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
 
                               {/* Detailing span pointer hook with thickness next to it */}
                               <g>
-                                {/* Slanted Arrow symbol with bracket next to it like the attached Lekki blueprint */}
+                                {/* Slanted Arrow symbol with bracket next to it like the supplied drawing reference */}
                                 <path d={`M ${cx - 14},${cy - 20} L  ${cx - 6},${cy - 20} L ${cx - 6},${cy - 12} L ${cx + 2},${cy - 12}`} fill="none" stroke={isCad ? "#38bdf8" : "#2563eb"} strokeWidth="1" />
                                 <polygon points={`${cx - 14},${cy - 20} ${cx - 10},${cy - 18} ${cx - 10},${cy - 22}`} fill={isCad ? "#38bdf8" : "#2563eb"} />
                                 
@@ -4701,18 +4689,18 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
                   <div className="text-[9px] font-bold text-zinc-500 uppercase select-none tracking-wider">FOUNDRY PRESET TEMPLATES:</div>
                   <div className="grid grid-cols-2 gap-1.5">
                     <button 
-                      onClick={loadEvolacePreset} 
+                      onClick={loadDemoTitleBlockPreset}
                       className="px-2 py-1.5 bg-sky-950/40 hover:bg-sky-900/60 text-sky-400 text-[9.5px] border border-sky-850 rounded transition-all cursor-pointer font-bold truncate tracking-tight uppercase"
-                      title="Initialize values from reference Evolace Infratech PDF"
+                      title="Fill the title block with neutral demo values"
                     >
-                      📂 EVOLACE PRESET
+                      📂 GENERIC DEMO
                     </button>
                     <button 
-                      onClick={loadApexPreset} 
+                      onClick={loadActiveProjectTitleBlock}
                       className="px-2 py-1.5 bg-emerald-950/40 hover:bg-emerald-900/60 text-emerald-400 text-[9.5px] border border-emerald-850 rounded transition-all cursor-pointer font-bold truncate tracking-tight uppercase"
-                      title="Initialize sample Apex Engineering template"
+                      title="Fill the title block from the active project"
                     >
-                      📂 APEX TEMPLATE
+                      📂 ACTIVE PROJECT
                     </button>
                   </div>
                 </div>
@@ -4761,7 +4749,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
                           type="text" 
                           value={titleBlockClient}
                           onChange={(e) => setTitleBlockClient(e.target.value)}
-                          placeholder="e.g. MR. ABDULRASHEED NUNU"
+                          placeholder="e.g. Demo Client"
                           className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-700 focus:outline-none focus:border-cyan-500/50 font-sans"
                         />
                       </div>
@@ -4771,7 +4759,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
                           type="text" 
                           value={titleBlockClientSub}
                           onChange={(e) => setTitleBlockClientSub(e.target.value)}
-                          placeholder="e.g. 76 BABATUNDE IDIAGBON, TANKE, ILORIN."
+                          placeholder="e.g. Sample Site, Nigeria"
                           className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-700 focus:outline-none focus:border-cyan-500/50 font-sans"
                         />
                       </div>
@@ -4836,7 +4824,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
                           type="text" 
                           value={coverCorpText}
                           onChange={(e) => setCoverCorpText(e.target.value)}
-                          placeholder="e.g. EVOLACE INFRATECH DESIGN CODES"
+                          placeholder="e.g. DESIGN OFFICE / PROJECT STANDARD"
                           className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-700 focus:outline-none focus:border-cyan-500/50 font-sans"
                         />
                       </div>
@@ -4851,7 +4839,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
                           type="text" 
                           value={titleBlockCompany}
                           onChange={(e) => setTitleBlockCompany(e.target.value)}
-                          placeholder="e.g. EVOLACE INFRATECH"
+                          placeholder="e.g. Sample Design Office"
                           className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-700 focus:outline-none focus:border-cyan-500/50 font-sans"
                         />
                       </div>
@@ -4860,7 +4848,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
                         <textarea 
                           value={titleBlockAddress}
                           onChange={(e) => setTitleBlockAddress(e.target.value)}
-                          placeholder="15, Abikan Estate, Ilorin, Kwara State"
+                          placeholder="Sample address, Nigeria"
                           rows={2}
                           className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-700 focus:outline-none focus:border-cyan-500/50 font-sans resize-none leading-relaxed"
                         />
@@ -4872,7 +4860,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
                             type="text" 
                             value={titleBlockPhone}
                             onChange={(e) => setTitleBlockPhone(e.target.value)}
-                            placeholder="TEL. 0802 529 5988"
+                            placeholder="Phone number (optional)"
                             className="w-full bg-zinc-950 border border-zinc-800 rounded px-2 py-1 text-[11px] text-zinc-100 focus:outline-none font-sans"
                           />
                         </div>
@@ -4882,7 +4870,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
                             type="text" 
                             value={titleBlockEmail}
                             onChange={(e) => setTitleBlockEmail(e.target.value)}
-                            placeholder="evolaceinfratech@gmail.com"
+                            placeholder="Email address (optional)"
                             className="w-full bg-zinc-950 border border-zinc-800 rounded px-2 py-1 text-[11px] text-zinc-100 focus:outline-none font-sans"
                           />
                         </div>
@@ -4899,7 +4887,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
                             type="text" 
                             value={titleBlockDesignedBy}
                             onChange={(e) => setTitleBlockDesignedBy(e.target.value)}
-                            placeholder="Toyyib Yusuf"
+                            placeholder="Design Engineer"
                             className="w-full bg-zinc-950 border border-zinc-800 rounded px-2 py-1.5 text-xs text-zinc-100 focus:outline-none font-sans"
                           />
                         </div>
@@ -4909,7 +4897,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
                             type="text" 
                             value={titleBlockCheckedBy}
                             onChange={(e) => setTitleBlockCheckedBy(e.target.value)}
-                            placeholder="Abdulmuhaymin"
+                            placeholder="Reviewer name"
                             className="w-full bg-zinc-950 border border-zinc-800 rounded px-2 py-1.5 text-xs text-zinc-100 focus:outline-none font-sans"
                           />
                         </div>

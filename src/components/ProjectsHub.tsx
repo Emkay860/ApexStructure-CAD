@@ -5,6 +5,7 @@
 
 import React, { useState, useEffect } from "react";
 import { Project, BuildingType, GridLine, Level, MaterialProperties, MarketRates } from "../types";
+import { normalizeLegacyStarterProject } from "../utils/projectTemplates";
 import { 
   Folder, 
   Plus, 
@@ -74,8 +75,8 @@ const DEFAULT_MARKET_RATES: MarketRates = {
   laborBlockworkSqM: 3500
 };
 
-// Lekki duplex template (to allow restoring/starting with clinic)
-const LEKKI_CLINIC_COLUMNS = [
+// Generic sample RC frame template for quick feature trials
+const DEMO_FRAME_COLUMNS = [
   { id: "c_a1", gridXId: "x_a", gridYId: "x_d", shape: "Rectangular", width: 225, depth: 225, height: 3.0, concreteGrade: 20, steelGrade: 410, tributaryArea: 10, axialLoadGk: 0, axialLoadQk: 0, levelId: "lvl_ground" },
   { id: "c_b1", gridXId: "x_b", gridYId: "x_d", shape: "Rectangular", width: 225, depth: 300, height: 3.0, concreteGrade: 20, steelGrade: 410, tributaryArea: 18, axialLoadGk: 0, axialLoadQk: 0, levelId: "lvl_ground" },
   { id: "c_c1", gridXId: "x_c", gridYId: "x_d", shape: "Rectangular", width: 225, depth: 225, height: 3.0, concreteGrade: 20, steelGrade: 410, tributaryArea: 10, axialLoadGk: 0, axialLoadQk: 0, levelId: "lvl_ground" },
@@ -87,7 +88,7 @@ const LEKKI_CLINIC_COLUMNS = [
   { id: "c_c3", gridXId: "x_c", gridYId: "x_f", shape: "Rectangular", width: 225, depth: 225, height: 3.0, concreteGrade: 20, steelGrade: 410, tributaryArea: 10, axialLoadGk: 0, axialLoadQk: 0, levelId: "lvl_ground" }
 ];
 
-const LEKKI_CLINIC_BEAMS = [
+const DEMO_FRAME_BEAMS = [
   { id: "b_h1", name: "FB1-Sp1", startGridXId: "x_a", startGridYId: "x_d", endGridXId: "x_b", endGridYId: "x_d", width: 225, depth: 450, blockWallType: "225mm (9-inch) Hollow Sandcrete", wallHeight: 2.7, additionalDeadLoad: 1.0, additionalLiveLoad: 0, spanLength: 4.0, levelId: "lvl_ground" },
   { id: "b_h2", name: "FB1-Sp2", startGridXId: "x_b", startGridYId: "x_d", endGridXId: "x_c", endGridYId: "x_d", width: 225, depth: 450, blockWallType: "225mm (9-inch) Hollow Sandcrete", wallHeight: 2.7, additionalDeadLoad: 1.0, additionalLiveLoad: 0, spanLength: 4.0, levelId: "lvl_ground" },
   { id: "b_h3", name: "FB2-Sp1", startGridXId: "x_a", startGridYId: "x_e", endGridXId: "x_b", endGridYId: "x_e", width: 225, depth: 525, blockWallType: "225mm (9-inch) Hollow Sandcrete", wallHeight: 2.7, additionalDeadLoad: 1.5, additionalLiveLoad: 0, spanLength: 4.0, levelId: "lvl_ground" },
@@ -98,7 +99,7 @@ const LEKKI_CLINIC_BEAMS = [
   { id: "b_v2", name: "L-FB5-A", startGridXId: "x_a", startGridYId: "x_e", endGridXId: "x_a", endGridYId: "x_f", width: 225, depth: 450, blockWallType: "150mm (6-inch) Hollow Sandcrete", wallHeight: 2.7, additionalDeadLoad: 0.5, additionalLiveLoad: 0, spanLength: 4.5, levelId: "lvl_ground" }
 ];
 
-const LEKKI_CLINIC_SLABS = [
+const DEMO_FRAME_SLABS = [
   { id: "sl_1", gridX1Id: "x_a", gridX2Id: "x_b", gridY1Id: "x_d", gridY2Id: "x_e", thickness: 150, finishesLoad: 1.5, partitionLoad: 1.0, liveLoad: 1.5, levelId: "lvl_ground" },
   { id: "sl_2", gridX1Id: "x_b", gridX2Id: "x_c", gridY1Id: "x_d", gridY2Id: "x_e", thickness: 150, finishesLoad: 1.5, partitionLoad: 1.0, liveLoad: 1.5, levelId: "lvl_ground" }
 ];
@@ -122,7 +123,7 @@ export default function ProjectsHub({
   const [pLocation, setPLocation] = useState("");
   const [pDesigner, setPDesigner] = useState("");
   const [pType, setPType] = useState<BuildingType>(BuildingType.RESIDENTIAL);
-  const [pTemplate, setPTemplate] = useState<"clinic" | "blank_grid" | "fully_empty">("clinic");
+  const [pTemplate, setPTemplate] = useState<"demo_frame" | "blank_grid" | "fully_empty">("demo_frame");
 
   // Load projects list on mount and when modal opens
   useEffect(() => {
@@ -137,7 +138,11 @@ export default function ProjectsHub({
       if (serialized) {
         const parsed = JSON.parse(serialized);
         if (Array.isArray(parsed)) {
-          setLocalProjects(parsed);
+          const normalized = parsed.map(normalizeLegacyStarterProject);
+          if (JSON.stringify(normalized) !== JSON.stringify(parsed)) {
+            localStorage.setItem("apexstructure_projects_list", JSON.stringify(normalized));
+          }
+          setLocalProjects(normalized);
           return;
         }
       }
@@ -247,11 +252,11 @@ export default function ProjectsHub({
     let beamsList: any[] = [];
     let slabsList: any[] = [];
 
-    if (pTemplate === "clinic") {
+    if (pTemplate === "demo_frame") {
       gridLinesList = [...DEFAULT_GRID_LINES];
-      columnsList = JSON.parse(JSON.stringify(LEKKI_CLINIC_COLUMNS));
-      beamsList = JSON.parse(JSON.stringify(LEKKI_CLINIC_BEAMS));
-      slabsList = JSON.parse(JSON.stringify(LEKKI_CLINIC_SLABS));
+      columnsList = JSON.parse(JSON.stringify(DEMO_FRAME_COLUMNS));
+      beamsList = JSON.parse(JSON.stringify(DEMO_FRAME_BEAMS));
+      slabsList = JSON.parse(JSON.stringify(DEMO_FRAME_SLABS));
     } else if (pTemplate === "blank_grid") {
       // Symmetrical blank grid A-C and 1-3
       gridLinesList = [...DEFAULT_GRID_LINES];
@@ -269,10 +274,10 @@ export default function ProjectsHub({
     const createdProject: Project = {
       id: newId,
       name: pName.trim(),
-      client: pClient.trim() || "Private Developer Client",
-      location: pLocation.trim() || "Lagos, Nigeria",
-      designedBy: pDesigner.trim() || "COREN Registered Engineer",
-      checkedBy: "NSE Structural Review Board",
+      client: pClient.trim() || "Demo Client",
+      location: pLocation.trim() || "Sample Site, Nigeria (Demo)",
+      designedBy: pDesigner.trim() || "Not specified",
+      checkedBy: "Not specified",
       date: today,
       buildingType: pType,
       gridLines: gridLinesList,
@@ -531,7 +536,7 @@ export default function ProjectsHub({
                     type="text"
                     value={pClient}
                     onChange={(e) => setPClient(e.target.value)}
-                    placeholder="e.g. Alhaji Kolawole Shittu"
+                    placeholder="e.g. Demo Client"
                     className="w-full bg-[#1b1b1b] border border-[#3c3c3c] rounded-lg p-2 text-xs text-white outline-none font-mono focus:border-[#007acc]"
                   />
                 </div>
@@ -542,7 +547,7 @@ export default function ProjectsHub({
                     type="text"
                     value={pLocation}
                     onChange={(e) => setPLocation(e.target.value)}
-                    placeholder="e.g. Plot 15, Banana Island, Ikoyi"
+                    placeholder="e.g. Sample Site, Nigeria"
                     className="w-full bg-[#1b1b1b] border border-[#3c3c3c] rounded-lg p-2 text-xs text-white outline-none font-mono focus:border-[#007acc]"
                   />
                 </div>
@@ -553,7 +558,7 @@ export default function ProjectsHub({
                     type="text"
                     value={pDesigner}
                     onChange={(e) => setPDesigner(e.target.value)}
-                    placeholder="e.g. Engr. Yusuf Alao, Reg. No. 12934"
+                    placeholder="e.g. Design Engineer"
                     className="w-full bg-[#1b1b1b] border border-[#3c3c3c] rounded-lg p-2 text-xs text-white outline-none font-mono focus:border-[#007acc]"
                   />
                 </div>
@@ -584,7 +589,7 @@ export default function ProjectsHub({
                     onChange={(e) => setPTemplate(e.target.value as any)}
                     className="w-full bg-[#1b1b1b] border border-[#3c3c3c] rounded-lg p-2 text-xs text-white outline-none font-mono focus:border-[#007acc] cursor-pointer"
                   >
-                    <option value="clinic">Optimal Duplex Clinic (Complete Pre-drawn frame)</option>
+                    <option value="demo_frame">Generic RC Frame Demo (Complete sample frame)</option>
                     <option value="blank_grid">Standard Blank Grids A-C & 1-3 (Draw from scratch)</option>
                     <option value="fully_empty">Infinite Empty Drawing Board (No grid lines setup)</option>
                   </select>

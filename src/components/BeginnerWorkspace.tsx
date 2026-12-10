@@ -1376,7 +1376,7 @@ export default function BeginnerWorkspace({
 
                 {/* Sample outlines preloads */}
                 <div className="space-y-1.5 pt-1">
-                  <span className="text-[8.5px] font-mono text-zinc-500 font-bold block">💡 DONT HAVE A CAD FILE? CHOOSE A SAMPLE FLIGHT PLANPreset:</span>
+                  <span className="text-[8.5px] font-mono text-zinc-500 font-bold block">💡 DONT HAVE A CAD FILE? CHOOSE A SAMPLE PLAN:</span>
                   <div className="grid grid-cols-3 gap-2">
                     <button
                       onClick={() => loadSampleDxfOutline("Modern Symmetrical Villa")}
@@ -1385,10 +1385,10 @@ export default function BeginnerWorkspace({
                       🏡 4-Bed Duplex Villa
                     </button>
                     <button
-                      onClick={() => loadSampleDxfOutline("Medical Center Layout")}
+                      onClick={() => loadSampleDxfOutline("Generic Grid Frame Layout")}
                       className="py-2.5 bg-zinc-900 hover:bg-zinc-850 text-[10px] text-zinc-400 hover:text-white rounded border border-zinc-850 font-mono transition-all text-center cursor-pointer truncate"
                     >
-                      🏥 Lekki Health Block
+                      ▦ RC Frame Layout
                     </button>
                     <button
                       onClick={() => loadSampleDxfOutline("Retail Duplex Complex")}
