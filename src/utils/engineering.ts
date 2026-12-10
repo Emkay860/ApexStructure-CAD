@@ -895,13 +895,23 @@ export function designFooting(
 
   const concretePunchingCapacity = Math.min(5.0, 0.8 * Math.sqrt(mats.fcu));
 
-  const status = (actualBearingPressure <= safeBearingCapacity && punchingShearStress <= concretePunchingCapacity) ? "PASS" : "FAIL";
+  const passesBearing = actualBearingPressure <= safeBearingCapacity;
+  const passesFlexuralCapacity = K <= 0.156;
+  const passesFlexuralReinforcement = provSteelArea >= reqSteelArea;
+  const passesPunchingShear = punchingShearStress <= concretePunchingCapacity;
+  const status = passesBearing && passesFlexuralCapacity && passesFlexuralReinforcement && passesPunchingShear ? "PASS" : "FAIL";
 
   let message = "";
   if (status === "PASS") {
-    message = `Footing design PASSED BS 8110. Pad: ${width/1000}m x ${length/1000}m x ${thickness}mm. Rebar: Y${barSize} @ ${barSpacing} B/W. Service pressure (${actualBearingPressure.toFixed(1)} kN/m²) < Safe bearing capacity (${safeBearingCapacity} kN/m²).`;
+    message = `Footing preliminary checks passed. Pad: ${width/1000}m x ${length/1000}m x ${thickness}mm. Rebar: Y${barSize} @ ${barSpacing} B/W. Service pressure (${actualBearingPressure.toFixed(1)} kN/m²) is within the assumed bearing capacity (${safeBearingCapacity} kN/m²).`;
   } else {
-    message = `Footing design FAILED. Pressure ${actualBearingPressure.toFixed(1)} kN/m² exceeds capacity ${safeBearingCapacity} kN/m² or punching shear stress exceeded. Enlargement required.`;
+    const failedChecks = [
+      !passesBearing && `bearing pressure ${actualBearingPressure.toFixed(1)} > ${safeBearingCapacity} kN/m²`,
+      !passesFlexuralCapacity && `flexural K ${K.toFixed(3)} > 0.156`,
+      !passesFlexuralReinforcement && `provided steel ${provSteelArea.toFixed(0)} < required ${reqSteelArea.toFixed(0)} mm²/m`,
+      !passesPunchingShear && `punching shear ${punchingShearStress.toFixed(2)} > ${concretePunchingCapacity.toFixed(2)} N/mm²`
+    ].filter(Boolean).join("; ");
+    message = `Footing preliminary checks failed: ${failedChecks}. Revise the footing and verify all required shear and geotechnical checks.`;
   }
 
   const concreteVolume = (width * length * thickness) / 1e9;
