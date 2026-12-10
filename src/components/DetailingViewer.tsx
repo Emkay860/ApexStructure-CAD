@@ -1081,7 +1081,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
         const numSlabs = project.slabs.length;
         showAlert(
           "Sync & Verification Success",
-          `All structural elements are 100% designed, verified, and successfully accounted for in the rebar plans:\n- ${numCols} Pillars/Columns designed and detailed\n- ${numBeams} Reinforced Concrete Beams scheduled\n- ${numSlabs} Slab Panels calculated\n\nAll detailing pages regenerated and aligned with BS 8110 specifications!`
+          `Drawing sheets updated for ${numCols} columns, ${numBeams} beams, and ${numSlabs} slabs. These outputs are preliminary and do not verify whole-building wind actions, lateral stability, or project-specific geotechnical design. Engineer review is required before approval or construction use.`
         );
       }
     }, 1200);
@@ -1673,7 +1673,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
           
           {/* Subtle safety header label */}
           <div className="absolute top-1.5 left-2 pointer-events-none text-[6.5px] font-mono tracking-tight text-gray-500 opacity-60">
-            SYSTEM BS 8110 ENGINE: CERTIFIED FOR ROYAL AUDIT PROCESSES • PORTFOLIO CORE REBAR COPES
+            PRELIMINARY DESIGN OUTPUT • ENGINEER REVIEW REQUIRED
           </div>
 
           {/* SHEET CONTENT ROUTER */}
@@ -2135,7 +2135,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
 
               {/* Compilation Metadata panel */}
               <div className="mt-1.5 text-[6.5px] p-0.5 border border-zinc-500/20 rounded bg-zinc-950/25 text-slate-400 font-mono flex justify-between shrink-0 select-none">
-                <span>STRUCTURAL CODE COMPLIANCE METRICS ACCORDED TO BS 8110:1997</span>
+                <span>PRELIMINARY MEMBER CHECK SUMMARY • METHOD REFERENCES: BS 8110:1997</span>
                 <span>LAST SYNCHRONIZED COMPILED TIMESTAMP: {compiledData?.compiledAt || "AUTOMATICALLY DETAILED"}</span>
               </div>
             </div>
@@ -3104,7 +3104,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
                   📐 {targetSheet.subType === "plan" ? "SHEET 04A" : "SHEET 04B"}: {targetSheet.title}
                 </h3>
                 <span className="text-[8px] bg-cyan-950 text-cyan-400 border border-cyan-800 px-2 py-0.5 rounded font-mono font-bold uppercase tracking-wider">
-                  SCALE: AS SHOWN | {stairStoreyHeight.toFixed(1)}m STORY | COMPLIANT WITH BS 8110
+                  SCALE: AS SHOWN | {stairStoreyHeight.toFixed(1)}m STORY | PRELIMINARY MEMBER CHECK ONLY
                 </span>
               </div>
 
@@ -4038,7 +4038,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
               <div className="flex-1 border border-zinc-700/40 rounded p-2 flex flex-col bg-zinc-950/10 justify-between overflow-hidden">
                 <div className="font-bold text-[8.5px] text-amber-500 font-mono border-b border-dashed border-zinc-800 pb-1 mb-1 uppercase flex justify-between shrink-0">
                   <span>SPECIFICATION ELEVATION PROFILES (SCALE 1:20)</span>
-                  <span className="text-[7.5px] text-emerald-500 font-normal">DESIGN CODE BS 8110 Compliance checked OK</span>
+                  <span className="text-[7.5px] text-emerald-500 font-normal">PRELIMINARY CHECKS ONLY • ENGINEER REVIEW REQUIRED</span>
                 </div>
 
                 <div className="flex-1 overflow-y-auto pr-0.5 space-y-4">
@@ -4220,7 +4220,7 @@ export default function DetailingViewer({ project, showAlert, onUpdateProject }:
               <div className="flex-1 border border-zinc-700/40 rounded p-2 flex flex-col bg-zinc-950/10 justify-between overflow-hidden">
                 <div className="font-bold text-[8.5px] text-amber-500 font-mono border-b border-dashed border-zinc-800 pb-1 mb-1 tracking-wider uppercase flex justify-between shrink-0">
                   <span>STANDARD COMPRESSION RING BEAMS SHAPES (SCALE 1:20)</span>
-                  <span>DESIGN RULES : BS 8110 COMPLIANT</span>
+                  <span>METHOD REFERENCES : BS 8110 FORMULAS • LIMITED SCOPE</span>
                 </div>
 
                 <div className="flex-1 overflow-y-auto pr-0.5 space-y-4">

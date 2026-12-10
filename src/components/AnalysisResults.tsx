@@ -200,7 +200,7 @@ export default function AnalysisResults({ project }: AnalysisResultsProps) {
               <div className="border-[#3c3c3c] border-b border-dashed pb-3 flex justify-between items-center">
                 <div>
                   <h3 className="text-xs font-bold text-white uppercase font-mono tracking-wider">Calculation Sheet - BEAM: {bm.name}</h3>
-                  <p className="text-[10px] text-[#888888]">Design Code Standard: BS 8110-1:1997 Compliance</p>
+                  <p className="text-[10px] text-[#888888]">Method reference: BS 8110-1:1997 formulas (preliminary checks)</p>
                 </div>
                 <span className={`px-2 py-0.5 rounded text-[9.5px] font-bold font-mono uppercase ${
                   bm.design.status === "PASS" ? "bg-[#22c55e] text-black" : "bg-red-600 text-white"
@@ -284,7 +284,7 @@ export default function AnalysisResults({ project }: AnalysisResultsProps) {
               <div className="border-[#3c3c3c] border-b border-dashed pb-3 flex justify-between items-center">
                 <div>
                   <h3 className="text-xs font-bold text-white uppercase font-mono tracking-wider">Calculation Sheet - COLUMN PIER: {cl.label}</h3>
-                  <p className="text-[10px] text-[#888888]">Design Code Standard: BS 8110 Short Braced Column Equation 3.38</p>
+                  <p className="text-[10px] text-[#888888]">Method reference: BS 8110 short braced column equation 3.38</p>
                 </div>
                 <span className={`px-2 py-0.5 rounded text-[9.5px] font-bold font-mono uppercase ${
                   cl.design.status === "PASS" ? "bg-[#22c55e] text-black" : "bg-red-600 text-white"
@@ -338,7 +338,7 @@ export default function AnalysisResults({ project }: AnalysisResultsProps) {
               <div className="border-[#3c3c3c] border-b border-dashed pb-3 flex justify-between items-center">
                 <div>
                   <h3 className="text-xs font-bold text-white uppercase font-mono tracking-wider">Calculation Sheet - SLAB PANEL: {sl.id.toUpperCase()}</h3>
-                  <p className="text-[10px] text-[#888888]">Design Code Standard: BS 8110 Simply Supported Panel Table 3.13</p>
+                  <p className="text-[10px] text-[#888888]">Method reference: BS 8110 simply supported panel table 3.13</p>
                 </div>
                 <span className={`px-2 py-0.5 rounded text-[9.5px] font-bold font-mono uppercase ${
                   sl.design.status === "PASS" ? "bg-[#22c55e] text-black" : "bg-red-600 text-white"
