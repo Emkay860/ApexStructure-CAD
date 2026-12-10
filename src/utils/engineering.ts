@@ -683,6 +683,24 @@ export function designColumn(
   // Round link spacing to nearest 50mm e.g., 200mm, 250mm
   const finalLinkSpacing = Math.floor(maxSpacing / 50) * 50;
 
+  if (provAscReal < Asc_req) {
+    return {
+      ultimateAxialLoad: parseFloat(N_kN.toFixed(1)),
+      requiredSteelArea: parseFloat(Asc_req.toFixed(0)),
+      providedSteelArea: parseFloat(provAscReal.toFixed(0)),
+      mainBarSize: selectedMainBarSize,
+      mainBarCount: selectedBarCount,
+      linkSize: reqLinkDia,
+      linkSpacing: finalLinkSpacing,
+      steelPercentage: parseFloat(pctReal.toFixed(2)),
+      concreteVolume: (Ac * height * 1e-6),
+      rebarWeightKg: 0,
+      formworkArea: (2 * (b + h) / 1000) * height,
+      status: "FAIL",
+      message: `Provided longitudinal steel (${provAscReal.toFixed(0)} mm²) is below the required area (${Asc_req.toFixed(0)} mm²). Increase the section or revise the reinforcement.`
+    };
+  }
+
   // Quantities calculation
   const concVol = (b * h * height) / 1e6; // m³
   const formwork = (2 * (b + h) / 1000) * height; // four sides wrapping column m²
