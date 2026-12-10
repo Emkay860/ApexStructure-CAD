@@ -242,6 +242,7 @@ export default function BeginnerWorkspace({
   onApplyComplete
 }: BeginnerWorkspaceProps) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedSamplePreset, setSelectedSamplePreset] = useState<string | null>(null);
   const [isDragActive, setIsDragActive] = useState(false);
   const [isParsing, setIsParsing] = useState(false);
   const [parseProgress, setParseProgress] = useState(0);
@@ -331,6 +332,7 @@ export default function BeginnerWorkspace({
       return;
     }
     setSelectedFile(file);
+    setSelectedSamplePreset(null);
     setLogMessages([]);
     setParsedStructure(null);
     setIsVerifyingLayers(false);
@@ -338,6 +340,7 @@ export default function BeginnerWorkspace({
 
   const clearImportFile = () => {
     setSelectedFile(null);
+    setSelectedSamplePreset(null);
     setParsedStructure(null);
     setLogMessages([]);
     setIsVerifyingLayers(false);
@@ -628,10 +631,7 @@ export default function BeginnerWorkspace({
 
     setTimeout(() => {
       try {
-        const isPreset = selectedFile?.name?.includes("villa") || 
-                         selectedFile?.name?.includes("medical") || 
-                         selectedFile?.name?.includes("retail") ||
-                         (rawDxfColumns.length === 0 && rawDxfLines.length === 0);
+        const isPreset = selectedSamplePreset !== null;
 
         if (isPreset) {
           addLog("Heuristic Analysis: Spanning structural floor concrete beams onto continuous spans...");
@@ -1059,6 +1059,7 @@ export default function BeginnerWorkspace({
       { type: "text/plain" }
     );
     setSelectedFile(mockFile);
+    setSelectedSamplePreset(presetName);
     setLogMessages([]);
     setParsedStructure(null);
 
