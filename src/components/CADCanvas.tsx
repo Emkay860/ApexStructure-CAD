@@ -379,7 +379,14 @@ export default function CADCanvas({
 }: CADCanvasProps) {
   // UI states
   const [activeTabTool, setActiveTabTool] = useState<"select" | "column" | "beam" | "slab">("select");
-  const [cadBackground, setCadBackground] = useState<"classic" | "light">("classic");
+  const [cadBackground, setCadBackground] = useState<"classic" | "light">(() => {
+    try {
+      const saved = localStorage.getItem("apexstructure_cad_background");
+      return saved === "light" ? "light" : "classic";
+    } catch {
+      return "classic";
+    }
+  });
   const [sidebarTab, setSidebarTab] = useState<"inspector" | "navigator" | "grid" | "levels" | "integrity">("grid");
   const [checkedIds, setCheckedIds] = useState<{ [key: string]: boolean }>({});
   const [canvasMaximized, setCanvasMaximized] = useState<boolean>(false);
@@ -424,6 +431,14 @@ export default function CADCanvas({
   // DXF Parsing progress states
   const [isParsingDxf, setIsParsingDxf] = useState<boolean>(false);
   const [dxfParseProgress, setDxfParseProgress] = useState<number>(0);
+
+  React.useEffect(() => {
+    try {
+      localStorage.setItem("apexstructure_cad_background", cadBackground);
+    } catch {
+      // Keep the current session usable when browser storage is unavailable.
+    }
+  }, [cadBackground]);
 
   const overlapStats = React.useMemo(() => {
     if (!isVerifyingLayers || (selectedColumnLayers.length === 0 && selectedBeamLayers.length === 0)) {
