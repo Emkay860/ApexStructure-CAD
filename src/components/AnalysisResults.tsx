@@ -430,8 +430,16 @@ export default function AnalysisResults({ project }: AnalysisResultsProps) {
                     <span className="font-bold underline text-white">3. Wide-Beam & Punching Shear Checks:</span>
                     <div className="pl-4 space-y-1 bg-[#111111]/85 p-3 rounded border border-[#2a2a2b] mt-1 text-[11px]">
                       <div>- Wide-Beam Shear stress: <span className="text-white">{ft.design.wideBeamShearStress} N/mm²</span></div>
+                      <div>- Modelled concrete wide-beam shear capacity: <span className="text-emerald-400 font-bold">{ft.design.wideBeamShearCapacity} N/mm²</span></div>
                       <div>- Punching perimeter shear stress: <span className="text-white">{ft.design.punchingShearStress} N/mm²</span></div>
                       <div>- Concrete punching capacity (v_c): <span className="text-emerald-400 font-bold">{ft.design.concretePunchingCapacity} N/mm²</span></div>
+                      <div className="pt-1 border-t border-[#222] mt-1">
+                        {ft.design.wideBeamShearStress <= ft.design.wideBeamShearCapacity ? (
+                          <span className="text-[#4ade80] text-[10px] font-bold">✔️ Wide-beam shear limit is SATISFIED</span>
+                        ) : (
+                          <span className="text-red-500 text-[10px] font-bold">❌ Wide-beam shear fails! Revise the footing.</span>
+                        )}
+                      </div>
                       <div className="pt-1 border-t border-[#222] mt-1">
                         {ft.design.punchingShearStress <= ft.design.concretePunchingCapacity ? (
                           <span className="text-[#4ade80] text-[10px] font-bold">✔️ Punching shear limit is SATISFIED</span>
