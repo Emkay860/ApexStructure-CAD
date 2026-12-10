@@ -184,6 +184,7 @@ export interface FootingCalcResult {
   rebarWeightKg: number; // kg
   punchingShearStress: number; // N/mm²
   wideBeamShearStress: number; // N/mm²
+  wideBeamShearCapacity: number; // N/mm² (modelled concrete shear resistance)
   concretePunchingCapacity: number; // N/mm²
   status: "PASS" | "FAIL";
   message: string;

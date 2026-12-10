@@ -888,6 +888,12 @@ export function designFooting(
   // Shear checks
   const shearForceWideBeam = designPressure * (width / 1000) * Math.max(0, projection - d/1000); // kN
   const wideBeamShearStress = (shearForceWideBeam * 1000) / (width * d); // N/mm²
+  const wideBeamSteelPercentage = (100 * provSteelArea) / (1000 * d);
+  const wideBeamDepthFactor = Math.min(2.0, Math.pow(400 / d, 0.25));
+  let wideBeamShearCapacity = 0.79 * Math.pow(Math.min(3.0, wideBeamSteelPercentage), 1 / 3) * wideBeamDepthFactor / 1.25;
+  if (mats.fcu > 20) {
+    wideBeamShearCapacity *= Math.pow(mats.fcu / 20, 1 / 3);
+  }
 
   const u_0 = 2 * (column.width + column.depth);
   const punchingForceFace = N_ult - designPressure * (column.width * column.depth / 1e6);
@@ -898,8 +904,9 @@ export function designFooting(
   const passesBearing = actualBearingPressure <= safeBearingCapacity;
   const passesFlexuralCapacity = K <= 0.156;
   const passesFlexuralReinforcement = provSteelArea >= reqSteelArea;
+  const passesWideBeamShear = wideBeamShearStress <= wideBeamShearCapacity;
   const passesPunchingShear = punchingShearStress <= concretePunchingCapacity;
-  const status = passesBearing && passesFlexuralCapacity && passesFlexuralReinforcement && passesPunchingShear ? "PASS" : "FAIL";
+  const status = passesBearing && passesFlexuralCapacity && passesFlexuralReinforcement && passesWideBeamShear && passesPunchingShear ? "PASS" : "FAIL";
 
   let message = "";
   if (status === "PASS") {
@@ -909,6 +916,7 @@ export function designFooting(
       !passesBearing && `bearing pressure ${actualBearingPressure.toFixed(1)} > ${safeBearingCapacity} kN/m²`,
       !passesFlexuralCapacity && `flexural K ${K.toFixed(3)} > 0.156`,
       !passesFlexuralReinforcement && `provided steel ${provSteelArea.toFixed(0)} < required ${reqSteelArea.toFixed(0)} mm²/m`,
+      !passesWideBeamShear && `wide-beam shear ${wideBeamShearStress.toFixed(2)} > modelled capacity ${wideBeamShearCapacity.toFixed(2)} N/mm²`,
       !passesPunchingShear && `punching shear ${punchingShearStress.toFixed(2)} > ${concretePunchingCapacity.toFixed(2)} N/mm²`
     ].filter(Boolean).join("; ");
     message = `Footing preliminary checks failed: ${failedChecks}. Revise the footing and verify all required shear and geotechnical checks.`;
@@ -937,6 +945,7 @@ export function designFooting(
     rebarWeightKg: parseFloat(rebarWeightKg.toFixed(1)),
     punchingShearStress: parseFloat(punchingShearStress.toFixed(2)),
     wideBeamShearStress: parseFloat(wideBeamShearStress.toFixed(2)),
+    wideBeamShearCapacity: parseFloat(wideBeamShearCapacity.toFixed(2)),
     concretePunchingCapacity: parseFloat(concretePunchingCapacity.toFixed(2)),
     status,
     message
