@@ -23,6 +23,7 @@ import DetailingViewer from "./components/DetailingViewer";
 import MaterialSettings from "./components/MaterialSettings";
 import BOQTable from "./components/BOQTable";
 import { generateBOQ } from "./utils/boq";
+import { normalizeLegacyStarterProject } from "./utils/projectTemplates";
 import AnalysisResults from "./components/AnalysisResults";
 import ProjectsHub from "./components/ProjectsHub";
 import BeginnerWorkspace from "./components/BeginnerWorkspace";
@@ -53,7 +54,7 @@ const DEFAULT_LEVELS: Level[] = [
   { id: "lvl_roof", name: "Roof Level", elevation: 9.0, height: 3.0 }
 ];
 
-// Pre-populated optimal Lekki commercial template structure
+// Generic pre-populated RC frame demo for exploring the design workflow
 const DEFAULT_GRID_LINES: GridLine[] = [
   { id: "x_a", axis: "X", label: "A", coord: 0.0 },
   { id: "x_b", axis: "X", label: "B", coord: 4.0 },
@@ -135,17 +136,17 @@ export default function App() {
     let loaded: Project;
     if (saved) {
       try {
-        loaded = JSON.parse(saved);
+        loaded = normalizeLegacyStarterProject(JSON.parse(saved));
       } catch (e) {
         console.error("Failed to load cached project:", e);
         loaded = {
-          id: "proj_lekki_1",
-          name: "Lekki Multi-Storey Health Center Block",
-          location: "Lekki Phase 1, Lagos State",
-          client: "Royal Medical Care Foundation Ltd",
-          designedBy: "Engr. Yusuf Alao, COREN Reg.",
-          checkedBy: "Engr. Fatima Musa, FNSE",
-          date: "2026-06-09",
+          id: "demo_rc_frame_3x3",
+          name: "Sample 3x3 RC Frame (Demo)",
+          location: "Sample Site, Nigeria (Demo)",
+          client: "Demo Client",
+          designedBy: "Not specified",
+          checkedBy: "Not specified",
+          date: new Date().toISOString().slice(0, 10),
           buildingType: BuildingType.RESIDENTIAL,
           gridLines: DEFAULT_GRID_LINES,
           columns: DEFAULT_COLUMNS,
@@ -157,13 +158,13 @@ export default function App() {
       }
     } else {
       loaded = {
-        id: "proj_lekki_1",
-        name: "Lekki Multi-Storey Health Center Block",
-        location: "Lekki Phase 1, Lagos State",
-        client: "Royal Medical Care Foundation Ltd",
-        designedBy: "Engr. Yusuf Alao, COREN Reg.",
-        checkedBy: "Engr. Fatima Musa, FNSE",
-        date: "2026-06-09",
+        id: "demo_rc_frame_3x3",
+        name: "Sample 3x3 RC Frame (Demo)",
+        location: "Sample Site, Nigeria (Demo)",
+        client: "Demo Client",
+        designedBy: "Not specified",
+        checkedBy: "Not specified",
+        date: new Date().toISOString().slice(0, 10),
         buildingType: BuildingType.RESIDENTIAL,
         gridLines: DEFAULT_GRID_LINES,
         columns: DEFAULT_COLUMNS,
@@ -845,20 +846,20 @@ Automated sizing is complete. Review every result and confirm the design basis, 
     reader.readAsText(file);
   };
 
-  // Reset to optimal Lekki duplex model template
+  // Restore the generic RC frame demo
   const handleResetTemplate = () => {
     showConfirm(
-      "Restore Clinic Template",
-      "Are you sure you want to restore the CAD board back to the preloaded Lekki duplex clinic template? Unsaved custom progress will be lost.",
+      "Restore Demo Frame",
+      "Restore the sample RC frame geometry and generic project details? Unsaved changes to the active project will be lost.",
       () => {
         const fresh: Project = {
-          id: "proj_lekki_1",
-          name: "Lekki Dual-Storey Health Center Block",
-          location: "Lekki Phase 1, Lagos State",
-          client: "Royal Medical Care Foundation Ltd",
-          designedBy: "Engr. Yusuf Alao, COREN Reg.",
-          checkedBy: "Engr. Fatima Musa, FNSE",
-          date: "2026-06-09",
+          id: "demo_rc_frame_3x3",
+          name: "Sample 3x3 RC Frame (Demo)",
+          location: "Sample Site, Nigeria (Demo)",
+          client: "Demo Client",
+          designedBy: "Not specified",
+          checkedBy: "Not specified",
+          date: new Date().toISOString().slice(0, 10),
           buildingType: BuildingType.RESIDENTIAL,
           gridLines: DEFAULT_GRID_LINES,
           columns: DEFAULT_COLUMNS,
@@ -965,10 +966,10 @@ Automated sizing is complete. Review every result and confirm the design basis, 
             <button
               onClick={handleResetTemplate}
               className="p-1 px-2 bg-[#2d2d2d] text-[#cccccc] hover:text-white rounded border border-[#3c3c3c] hover:bg-[#383838] transition-all text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
-              title="Reset to preloaded clinical template"
-              id="btn_reset_clinic"
+              title="Restore the generic sample RC frame"
+              id="btn_restore_demo_frame"
             >
-              <RefreshCw className="w-3" /> Reset Template
+              <RefreshCw className="w-3" /> Load Demo Frame
             </button>
 
             {/* Offline backup upload */}
