@@ -273,7 +273,7 @@ export default function App() {
     if (isCalculating) return;
     setIsCalculating(true);
     setCalculationProgress(0);
-    setCalculationStep("Running finite element grid mapping...");
+    setCalculationStep("Checking structural grid and tributary areas...");
 
     setTimeout(() => {
       setCalculationProgress(20);
@@ -338,7 +338,7 @@ export default function App() {
                   setCalculationStep("");
                   showAlert(
                     "Calculations Completed",
-                    "Success! All column pad footings, beam bending/shear rebars, and floor slab thickness/deflection specs have been fully analyzed and updated to BS 8110 specifications."
+                    "Preliminary gravity-member checks are complete. Wind actions, whole-frame stability, and project-specific geotechnical design are not checked by this calculation. Have a COREN-registered structural engineer verify the design against the requirements that apply to the project."
                   );
                 }
               }, 200);
@@ -420,7 +420,7 @@ export default function App() {
     if (changedSlabs === 0 && changedBeams === 0 && changedColumns === 0 && changedFootings === 0) {
       showAlert(
         "Optimization Complete",
-        "Your whole project is designed perfectly! All structural member sizes, pad footings, and rebar configurations are passing BS 8110 safety limits with economical materials."
+        "Preliminary member sizing has finished. Review every result and drawing with a COREN-registered structural engineer; this tool does not perform whole-frame wind or stability analysis."
       );
       return;
     }
@@ -437,7 +437,7 @@ export default function App() {
 • Pillars resized/redesigned: ${changedColumns} supports (cross-sections widened to solve axial overload)
 • Pad Footings optimized: ${changedFootings} bases (dimensions scaled to satisfy bearing pressure)
 
-All members are now fully passing BS 8110 safety limits with optimized, professional spacing/diameters!`
+Automated sizing is complete. Review every result and confirm the design basis, load cases, detailing, and site conditions before use.`
     );
   };
 
@@ -894,7 +894,7 @@ All members are now fully passing BS 8110 safety limits with optimized, professi
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-sm font-extrabold tracking-tight font-display text-white">ApexStructure CAD</h1>
                 <span className="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-[#3c3c3c] text-blue-400 font-bold border border-[#444444]">
-                  BS 8110 Compliance Engine
+                  Preliminary RC Member Checks
                 </span>
                 
                 {/* Offline Mode sensors */}
@@ -999,7 +999,7 @@ All members are now fully passing BS 8110 safety limits with optimized, professi
             <button
               onClick={handleAutoOptimize}
               className="p-1 px-2.5 bg-emerald-600 hover:bg-emerald-500 hover:border-emerald-400 text-white rounded shadow-md text-[11px] font-extrabold flex items-center gap-1 transition-all cursor-pointer border border-emerald-500/50 hover:scale-[1.02] active:scale-95 duration-100 shrink-0"
-              title="Automatically resize and redesign all slabs, beams, and columns safely to satisfy BS 8110 engineering limits."
+              title="Apply the app's preliminary sizing heuristics to structural members; review all results with the responsible engineer."
               id="btn_auto_optimize_elements"
             >
               <Wand2 className="w-3.5 h-3.5 text-emerald-100" /> Optimize Whole App
@@ -1009,6 +1009,10 @@ All members are now fully passing BS 8110 safety limits with optimized, professi
 
         </div>
       </header>
+
+      <div role="note" className="bg-amber-950/50 border-b border-amber-500/50 px-5 py-2 text-amber-100 text-xs text-center">
+        Preliminary gravity-member checks only. Wind, whole-frame stability, and site-specific geotechnical design are not checked. Engineer review is required before approval or construction use.
+      </div>
 
       {/* 2. CORE BRIEF QUANTITIES DASHBOARD ROW */}
       <section className="bg-[#1e1e1e] border-b border-[#2d2d2d] py-2 px-5 select-none shrink-0">
@@ -1073,7 +1077,7 @@ All members are now fully passing BS 8110 safety limits with optimized, professi
               <span className="text-[10px] text-zinc-400 font-mono block">
                 {isCalculationDirty 
                   ? "Some elements were added, moved or altered. Re-calculate designs to update rebar detailing schedule booklets & BOQ breakdowns." 
-                  : "All columns, beams, and slabs are successfully validated against BS 8110 engineering code."}
+                  : "Current results reflect the app's preliminary member checks; they are not a whole-building code compliance review."}
               </span>
             </div>
           </div>
@@ -1087,7 +1091,7 @@ All members are now fully passing BS 8110 safety limits with optimized, professi
             }`}
             disabled={!isCalculationDirty}
           >
-            ⚡ {isCalculationDirty ? "Run GA Calculation" : "Designs Verified"}
+            ⚡ {isCalculationDirty ? "Run GA Calculation" : "Checks Up to Date"}
           </button>
         </div>
       </div>
@@ -1359,7 +1363,7 @@ All members are now fully passing BS 8110 safety limits with optimized, professi
             </div>
             
             <p className="text-[10px] text-zinc-500 font-mono italic">
-              Please wait... Auto-computing finite element tributary area moments.
+              Please wait... Computing preliminary tributary loads and member checks.
             </p>
           </div>
         </div>
