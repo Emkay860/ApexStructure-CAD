@@ -165,6 +165,7 @@ export function designSlab(slab: Slab, gridLines: any[], mats: MaterialPropertie
 
   // Actual steel area provided per meter strip
   const As_prov = (singleBarArea * 1000) / spacing;
+  const passesMainReinforcement = As_prov >= As_req;
 
   // Deflection check: span/depth ratio limit
   // Allowable span-to-depth ratio for simply supported slab = 20
@@ -207,10 +208,12 @@ export function designSlab(slab: Slab, gridLines: any[], mats: MaterialPropertie
     rebarWeightKg: parseFloat(totalSlabWeight.toFixed(1)),
     formworkArea: parseFloat(shutteringArea.toFixed(2)),
     deflectionRatio: parseFloat((actualRatio / allowableRatio).toFixed(2)),
-    status: passesDeflection ? "PASS" : "FAIL",
-    message: passesDeflection 
-      ? `Slab designed successfully under BS 8110. Deflection check is OK (Actual L/d Ratio = ${actualRatio.toFixed(1)} < Allowable Limit = ${allowableRatio.toFixed(1)})`
-      : `Deflection check FAILED (Actual ratio ${actualRatio.toFixed(1)} > Allowable ${allowableRatio.toFixed(1)}). Please increase slab depth.`
+    status: passesDeflection && passesMainReinforcement ? "PASS" : "FAIL",
+    message: !passesMainReinforcement
+      ? `Main reinforcement is insufficient: provided ${As_prov.toFixed(0)} mm²/m is less than required ${As_req.toFixed(0)} mm²/m. Increase bar size or reduce spacing.`
+      : passesDeflection
+        ? `Slab preliminary checks passed. Deflection ratio ${actualRatio.toFixed(1)} is within the allowable limit ${allowableRatio.toFixed(1)}.`
+        : `Deflection check FAILED (Actual ratio ${actualRatio.toFixed(1)} > Allowable ${allowableRatio.toFixed(1)}). Please increase slab depth.`
   };
 }
 
